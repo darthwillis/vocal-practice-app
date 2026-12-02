@@ -110,6 +110,41 @@ test("mobile navigation, presets, independent timers, and permission-denied reco
   await expect(page.getByRole("timer")).not.toHaveText("00:00");
   await expect(page.getByRole("button",{name:"Start",exact:true})).toBeVisible();
 });
+test("Start take plays the phrase before touching the mic; cancel and slow permission cannot consume the count-in", async ({page}) => {
+  await syntheticInput(page,60);
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.permits = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.permits++;
+      await new Promise(resolve => { window.allowMic = resolve; });
+      return original();
+    };
+  });
+  await page.goto("./"); await page.getByRole("tab",{name:"Technique"}).click();
+  await page.getByLabel("Tempo").selectOption("120");
+  await page.getByLabel("Pattern").selectOption("1"); // short, five-note arpeggio
+  await page.getByLabel("Audible metronome").check();
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect.poll(() => page.evaluate(() => window.references.length)).toBe(5);
+  expect(await page.evaluate(() => window.permits)).toBe(0);
+  await page.getByRole("button",{name:"Cancel take"}).click();
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect.poll(() => page.evaluate(() => window.permits)).toBe(1);
+  await expect(page.locator("#live-beat")).toBeEmpty();
+  expect(await page.evaluate(() => window.clickTimes.length)).toBe(0);
+  await page.evaluate(() => {
+    const beat = document.getElementById("live-beat");
+    window.beatsSeen = new Set();
+    new MutationObserver(() => window.beatsSeen.add(beat.textContent)).observe(beat, { childList: true });
+    window.allowMic();
+  });
+  await expect.poll(() => page.evaluate(() => [...window.beatsSeen])).toEqual(expect.arrayContaining([
+    "Count in · 1 of 4","Count in · 2 of 4","Count in · 3 of 4","Count in · 4 of 4","Beat 1 of 5"
+  ]));
+  await page.getByRole("button",{name:"Cancel take"}).click();
+  expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+});
 test("song take can finish early and replay without receiving a grade or writing history", async ({page}) => {
   await syntheticInput(page,60);
   await page.goto("./"); await page.getByRole("tab",{name:"Song work"}).click();

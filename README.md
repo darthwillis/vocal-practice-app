@@ -13,13 +13,15 @@ Pitchbook is a small, browser-based voice notebook. Pick a comfortable Do and oc
 
 Each section has a separately controlled stopwatch; changing sections pauses it. For graded practice, press **Start take**, allow microphone access, hear the reference, wait for the four-beat visual count-in, and sing one note per highlighted beat. Press **Done & review** to see each note's pitch and signed difference in cents. Compare the correct phrase with your take. The microphone stops automatically one beat after the phrase; feedback still waits for Done.
 
-Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.
+**Start take** plays the same reference as the preview before opening the microphone, so device setup cannot interrupt the phrase. The full count-in starts once the mic is ready. Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.
 
 ### Reading feedback
 
 100 cents is one semitone; within ±25 cents counts as in tune. The estimator looks for a stable, periodic pitch in several windows in the middle of each scheduled beat. Silence, weak input and inconsistent pitch can be **unscored** rather than counted as mistakes. Missing a beat doesn't shift the rest of the phrase. Beat slots can measure pitch across repeated notes but cannot tell a held note from two separately articulated ones. The app expects one voice, not accompaniment, and does not transcribe freely timed singing. Use headphones and a quiet room; Bluetooth latency, microphone processing, vibrato and other pitched sound can affect the result.
 
 Detection adapts to the level of the take: a quiet but periodic voice can be scored, while noise, near-silence and incomplete beats remain unscored. Review shows the target and the nearest detected note. A different note or octave is reported separately, not counted as in tune or included in sharp/flat averages. If your whole phrase is an octave away, try moving the selected Do to a more comfortable octave.
+
+If the fixed grid misses the first note but a sustained voice starts within beat one, review can align the grid to that entry. It reports the timing adjustment, keeps the selected tempo, and does not search for an offset that matches the target pitches. A wholly missing first beat stays unscored. The WAV and playback always retain the original timing.
 
 ### Privacy and storage
 

@@ -54,7 +54,27 @@ export function verdict(cents) {
   return cents > tolerance ? "Sharp" : cents < -tolerance ? "Flat" : "In tune";
 }
 
-export function grade(samples, rate, beatSeconds, root, offsets) {
+// Find a sustained rise within beat one without using the target pitches. Don't
+// relabel beat two as beat one, or shift a continuous voice because it got louder.
+function entryDelay(reduced, rate, beat, typical, gate) {
+  const hop = Math.round(.02 * rate), win = Math.round(.06 * rate);
+  const last = Math.min(reduced.length - 2 * win, Math.floor(Math.min(.64, beat * .8, beat - .12) * rate));
+  if (last < 4 * hop) return null;
+  const level = start => rms(reduced.subarray(start, start + hop));
+  const opening = median([level(0), level(hop), level(2 * hop), level(3 * hop)]);
+  const threshold = Math.max(2 * gate, typical * .1);
+  if (opening >= threshold) return null;
+  const rise = Math.max(threshold, 4 * opening);
+  for (let t = 4 * hop; t <= last; t += hop) {
+    if (level(t) < rise || level(t + hop) < rise || level(t + 2 * hop) < rise) continue;
+    const f = pitch(reduced.subarray(t, t + win), rate);
+    const g = pitch(reduced.subarray(t + win, t + 2 * win), rate);
+    if (f && g && Math.abs(1200 * Math.log2(f / g)) < 100) return { seconds: t / rate, hz: Math.sqrt(f * g) };
+  }
+  return null;
+}
+
+export function gradeTake(samples, rate, beatSeconds, root, offsets) {
   const step = Math.max(1, Math.floor(rate / 12000)), reducedRate = rate / step;
   const reduced = new Float32Array(Math.floor(samples.length / step));
   for (let i = 0; i < reduced.length; i++) {
@@ -70,11 +90,11 @@ export function grade(samples, rate, beatSeconds, root, offsets) {
   levels.sort((a, b) => a - b);
   const typical = levels[Math.floor(levels.length * .8)] ?? 0;
   const gate = Math.max(.00008, Math.min(.005, typical * .03));
-  return offsets.map((offset, index) => {
+  function readBeat(offset, index, shift) {
     const estimates = [];
     let available = 0, audible = 0;
     for (let j = 0; j < 9; j++) {
-      const center = (index + 0.18 + j * 0.08) * beatSeconds * reducedRate;
+      const center = ((index + 0.18 + j * 0.08) * beatSeconds + shift) * reducedRate;
       const start = Math.round(center - windowSize / 2);
       if (start < 0 || start + windowSize > reduced.length) continue;
       available++;
@@ -90,5 +110,19 @@ export function grade(samples, rate, beatSeconds, root, offsets) {
       return { offset, cents: null, reason: "Pitch moved within beat" };
     }
     return { offset, cents: Math.round(center) || 0 };
-  });
+  }
+  const fixed = offsets.map((o, i) => readBeat(o, i, 0));
+  if (fixed[0]?.cents == null) {
+    const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate);
+    if (entry) {
+      const aligned = offsets.map((o, i) => readBeat(o, i, entry.seconds));
+      const onsetCents = 1200 * Math.log2(entry.hz / hz(root + offsets[0]));
+      // The shifted first slot must contain the entry we heard, not its neighbor.
+      if (aligned[0].cents !== null && Math.abs(aligned[0].cents - onsetCents) <= 75 &&
+          aligned.filter(n => n.cents !== null).length >= fixed.filter(n => n.cents !== null).length)
+        return { notes: aligned, entrySeconds: entry.seconds };
+    }
+  }
+  return { notes: fixed, entrySeconds: 0 };
 }
+export const grade = (...args) => gradeTake(...args).notes;

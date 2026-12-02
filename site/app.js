@@ -1,6 +1,6 @@
 import { techniques, chart, earNotes, keys, degree, name, reference, deck } from "./music.js";
-import { audio, microphone, capture, tones, metronome, replay, stopPlayback } from "./audio.js";
-import { grade, verdict, tolerance, semitonesAway } from "./pitch.js";
+import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime } from "./audio.js";
+import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
 import { staff } from "./staff.js";
 import { wav } from "./wav.js";
@@ -132,6 +132,9 @@ function controls() {
   if ($("correct")) $("correct").textContent = playing === "correct" ? "Stop reference" : "Play correct phrase";
   if ($("listen")) $("listen").textContent = playing === "listen" ? "Stop my take" : "Play my take";
 }
+function playReference() {
+  return tones(root(), reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + .045);
+}
 async function play(which) {
   const same = playing === which;
   const gen = ++generation; stopSound(); controls();
@@ -139,7 +142,7 @@ async function play(which) {
   try {
     ctx = await audio(); if (gen !== generation) return;
     playing = which;
-    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : tones(root(), which === "correct" ? seq() : reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + 0.045);
+    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : which === "preview" ? playReference() : tones(root(), seq(), 60 / opt().bpm, ctx.currentTime + .045);
     controls();
   } catch (e) { stopSound(); controls(); say(e.message || "Playback failed.", true); }
 }
@@ -155,29 +158,39 @@ function tick() {
   updateTimer();
   if (playing && ctx.currentTime >= playbackEnd) { stopSound(); controls(); }
   if (!session || phase === "ready" || phase === "finishing") return;
-  const { count, start, beat, offsets } = session, now = ctx.currentTime;
-  const next = now < count ? "reference" : now < start ? "count" : "sing";
+  const { count, start, beat, offsets } = session, now = heardTime();
+  const next = now < start ? "count" : "sing";
   if (next !== phase) {
     phase = next;
-    say(next === "reference" ? (section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.") : next === "count" ? "Get ready to sing." : "Recording · sing now."); controls();
+    say(next === "count" ? "Get ready. Sing on the beat after the count-in." : "Recording · sing now."); controls();
     if (next === "sing") $("done").focus({ preventScroll: true });
   }
   const i = Math.floor((now - start) / beat);
   if (phase === "sing") {
     $("live-beat").textContent = isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}` : "Phrase complete · press Done") : fmt((now - start) * 1000);
     highlight(i);
-  } else $("live-beat").textContent = phase === "count" ? `Count in · ${Math.ceil((start - now) / beat)}` : "";
+  } else $("live-beat").textContent = now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${Math.round((start - count) / beat)}`;
 }
 async function begin() {
   discard(); const gen = generation;
-  phase = "permission"; controls(); $("cancel").focus({ preventScroll: true }); say("Waiting for microphone access…");
+  phase = "reference"; controls(); $("cancel").focus({ preventScroll: true });
+  say(section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.");
   let stream;
   try {
     ctx = await audio(); if (gen !== generation) return;
+    // Opening the microphone can switch the device's audio route. Finish the
+    // reference in playback-only mode, just like Play phrase, before that switch.
+    const referenceEnd = playReference();
+    while (gen === generation && heardTime() < referenceEnd) {
+      if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    if (gen !== generation) return;
+    phase = "permission"; say("Opening microphone. The count-in starts when it’s ready.");
     stream = await microphone();
+    if (gen === generation && ctx.state !== "running") await ctx.resume();
     if (gen !== generation) { stream.getTracks().forEach(t => t.stop()); return; }
-    const beat = 60 / opt().bpm, offsets = seq(), when = ctx.currentTime + 0.15;
-    const count = tones(root(), reference(section, opt().mode, offsets), beat, when);
+    const beat = 60 / opt().bpm, offsets = seq(), count = ctx.currentTime + .12;
     const start = count + beat * (isGraded() ? 4 : 2);
     if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
     session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root() };
@@ -217,9 +230,10 @@ function finishReview() {
   const graded = isGraded();
   let feedback = "<p>Listen back for the detail you worked on. This free-time take isn’t pitch graded.</p>", stored = true;
   if (graded) {
-    const results = grade(samples, rate, s.beat, s.root, s.offsets);
+    const { notes: results, entrySeconds } = gradeTake(samples, rate, s.beat, s.root, s.offsets);
     const measured = results.filter(r => r.cents !== null);
     feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${results.length - measured.length} unscored</p>
+      ${entrySeconds ? `<p class="hint">Timing adjustment: the first clear voice arrived about ${Math.round(entrySeconds * 1000)} ms after the cue. Pitch windows use that entry and keep the original tempo.</p>` : ""}
       <div class="tablewrap"><table aria-label="Pitch feedback by beat"><thead><tr><th>Beat</th><th>Target</th><th>Detected</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${results.map((r, i) => feedbackRow(r, i, s.root)).join("")}</tbody></table></div>
       ${measured.some(r => verdict(r.cents) === "Different octave") ? '<p>If the detected notes are consistently an octave away, change <b>Octave</b> in Setup and play Do in your comfortable register.</p>' : ""}
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;

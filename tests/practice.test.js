@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { techniques, chart, deck, hz, earNotes, reference } from "../site/music.js";
-import { grade, verdict } from "../site/pitch.js";
+import { grade, gradeTake, verdict } from "../site/pitch.js";
 import { summarize } from "../site/log.js";
 import { staff } from "../site/staff.js";
 
@@ -78,4 +78,20 @@ test("practice log counts direction, position and bias without averaging missing
   assert.equal(groups.get("Descending").n, 1);
   assert.equal(groups.get("First note").Sharp, 1);
   assert.equal(groups.get("Later notes").n, 2);
+});
+test("a late voiced entrance sets one grid offset; skipped beats and wrong pitches remain real", () => {
+  const rate = 48000, beat = .75, delay = .49;
+  const scale = [0,2,4,0];
+  const waveform = sing(rate,beat,[48.75,50.75,null,48.75]);
+  const delayed = new Float32Array(waveform.length + Math.round(delay * rate));
+  delayed.set(waveform, Math.round(delay * rate));
+  const take = gradeTake(delayed,rate,beat,48,scale);
+  assert.ok(Math.abs(take.entrySeconds - delay) < .035, `Offset was ${take.entrySeconds}`);
+  assert.deepEqual(take.notes.map(n => verdict(n.cents)), ["Different note","Different note","Unscored","Different note"]);
+  const skipped = sing(rate,beat,[null,50,52,48]);
+  const omitted = gradeTake(skipped,rate,beat,48,scale);
+  assert.equal(omitted.entrySeconds,0);
+  assert.deepEqual(omitted.notes.map(n => verdict(n.cents)), ["Unscored","In tune","In tune","In tune"]);
+  const shortFirst = sing(rate,beat,[48,50,52,48]); shortFirst.fill(0,0,Math.round(delay * rate));
+  assert.equal(gradeTake(shortFirst,rate,beat,48,scale).entrySeconds,0);
 });

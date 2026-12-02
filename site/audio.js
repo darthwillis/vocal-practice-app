@@ -24,6 +24,14 @@ export function stopPlayback() {
   for (const source of sources) source.stop();
   sources.clear();
 }
+export function heardTime() {
+  const stamp = ctx.getOutputTimestamp?.();
+  if (stamp?.performanceTime > 0) {
+    const age = (performance.now() - stamp.performanceTime) / 1000;
+    if (Math.abs(age) < 1) return Math.min(ctx.currentTime, stamp.contextTime + age);
+  }
+  return ctx.currentTime - (ctx.outputLatency || 0);
+}
 export function tones(root, offsets, beat, when) {
   for (let i = 0; i < offsets.length; i++) {
     const start = when + i * beat, end = start + beat * 0.84;
