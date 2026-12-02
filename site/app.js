@@ -1,8 +1,9 @@
 import { techniques, chart, earNotes, keys, degree, name, reference, deck } from "./music.js";
-import { audio, microphone, capture, tones, replay, stopPlayback } from "./audio.js";
-import { grade, verdict, tolerance } from "./pitch.js";
+import { audio, microphone, capture, tones, metronome, replay, stopPlayback } from "./audio.js";
+import { grade, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
 import { staff } from "./staff.js";
+import { wav } from "./wav.js";
 
 const $ = id => document.getElementById(id);
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -20,6 +21,7 @@ const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, sinc
 let section = "warm", cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let phase = "idle", ctx;
+let clickEnabled = false;
 const opt = () => options[section];
 const root = () => (opt().octave + 1) * 12 + opt().key;
 const isGraded = () => ["technique", "ear"].includes(section);
@@ -78,6 +80,7 @@ function settings() {
   html += `<div class="field-pair">${select("key", "Root / Do", indexed(keys), o.key)}${select("octave", "Octave", [2,3,4].map(v => [v,v]), o.octave)}</div>`;
   if (isGraded()) html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
   if (section === "technique") html += select("mode", "Reference", [["phrase", "Full phrase"], ["root", "Do only"]], o.mode);
+  if (isGraded()) html += `<label class="click-option"><input id="click-track" type="checkbox"${clickEnabled ? " checked" : ""}>Audible metronome</label>`;
   html += `<p class="hint">${section === "ear" ? "Only Do plays before you sing, even if the first note is Re or Mi." : section === "technique" ? "One note per beat. Minor patterns begin on La, below the selected Do." : "Choose a comfortable register. The section timer works without the microphone."}</p>`;
   $("settings").innerHTML = html;
 }
@@ -90,7 +93,10 @@ function changeSetting(id, value) {
   }
   draw(); $(id)?.focus();
 }
-$("settings").onchange = e => { if (e.target.matches("select")) changeSetting(e.target.id, e.target.value); };
+$("settings").onchange = e => {
+  if (e.target.id === "click-track") clickEnabled = e.target.checked;
+  else if (e.target.matches("select")) changeSetting(e.target.id, e.target.value);
+};
 $("settings").onclick = e => {
   const id = e.target.closest("button")?.id;
   if (id === "next" || id === "back") {
@@ -113,12 +119,12 @@ function draw() {
   $("score").innerHTML = isGraded() ? (section === "ear" && opt().display === "staff" ? staff(root(), seq()) :
     `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
-  $("take-hint").textContent = isGraded() ? "Headphones recommended. Follow the visual beat; pitch is checked only after the take." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
+  $("take-hint").textContent = isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
   settings(); controls(); updateTimer();
 }
 function controls() {
   const busy = phase !== "idle";
-  $("settings").querySelectorAll("button,select").forEach(el => { el.disabled = busy; });
+  $("settings").querySelectorAll("button,select,input").forEach(el => { el.disabled = busy; });
   $("begin").hidden = $("preview").hidden = busy; $("cancel").hidden = !busy;
   $("done").hidden = !["sing", "ready"].includes(phase);
   $("open-log").disabled = busy;
@@ -173,6 +179,7 @@ async function begin() {
     const beat = 60 / opt().bpm, offsets = seq(), when = ctx.currentTime + 0.15;
     const count = tones(root(), reference(section, opt().mode, offsets), beat, when);
     const start = count + beat * (isGraded() ? 4 : 2);
+    if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
     session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root() };
     const limit = isGraded() ? (offsets.length + 1) * beat : 120;
     recording = capture(stream, start, limit, samples => {
@@ -191,8 +198,17 @@ $("begin").onclick = begin;
 $("cancel").onclick = () => { discard(); draw(); say("Take cancelled. Nothing was saved."); $("begin").focus(); };
 $("done").onclick = () => {
   if (phase === "ready") finishReview();
-  else if (phase === "sing") { phase = "finishing"; controls(); say("Preparing your take…"); recording.finish(); }
+  else if (phase === "sing") { phase = "finishing"; stopSound(); controls(); say("Preparing your take…"); recording.finish(); }
 };
+function feedbackRow({ offset, cents, reason }, i, root) {
+  const target = root + offset, status = verdict(cents), delta = semitonesAway(cents);
+  const unit = delta % 12 === 0 ? "octave" : "semitone";
+  const distance = Math.abs(unit === "octave" ? delta / 12 : delta);
+  const difference = cents === null ? reason : delta
+    ? `${distance} ${unit}${distance === 1 ? "" : "s"} ${delta < 0 ? "lower" : "higher"}`
+    : `${cents > 0 ? "+" : ""}${cents} ¢`;
+  return `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(target)}</td><td>${cents === null ? "—" : name(target + delta)}</td><td class="${status.replace(" ", "").toLowerCase()}">${status}</td><td>${difference}</td></tr>`;
+}
 function finishReview() {
   const s = session;
   phase = "idle"; session = null; stopSound(); controls(); highlight(-1); $("live-beat").textContent = "";
@@ -204,12 +220,21 @@ function finishReview() {
     const results = grade(samples, rate, s.beat, s.root, s.offsets);
     const measured = results.filter(r => r.cents !== null);
     feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${results.length - measured.length} unscored</p>
-      <div class="tablewrap"><table aria-label="Pitch feedback by beat"><thead><tr><th>Beat</th><th>Target</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${results.map(({ offset, cents, reason }, i) => `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(s.root + offset)}</td><td class="${verdict(cents).replace(" ", "").toLowerCase()}">${verdict(cents)}</td><td>${cents === null ? reason : `${cents > 0 ? "+" : ""}${cents} ¢`}</td></tr>`).join("")}</tbody></table></div>
+      <div class="tablewrap"><table aria-label="Pitch feedback by beat"><thead><tr><th>Beat</th><th>Target</th><th>Detected</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${results.map((r, i) => feedbackRow(r, i, s.root)).join("")}</tbody></table></div>
+      ${measured.some(r => verdict(r.cents) === "Different octave") ? '<p>If the detected notes are consistently an octave away, change <b>Octave</b> in Setup and play Do in your comfortable register.</p>' : ""}
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
     try { save(section, s.root, results); } catch { stored = false; }
   }
-  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}</div>${feedback}`;
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${feedback}`;
   $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");
+  $("save-wav").onclick = () => {
+    const url = URL.createObjectURL(wav(samples, rate));
+    const link = document.createElement("a");
+    const pattern = section === "ear" ? chart[cards[cardPos]] : section === "technique" ? `pattern-${opt().preset + 1}` : "free";
+    link.href = url; link.download = `pitchbook-${section}-${pattern}-${name(s.root)}${graded ? `-${opt().bpm}bpm` : ""}.wav`;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   say(stored ? (graded ? "Take reviewed · results added to your practice log." : "Take ready · audio is available until you change exercises or start again.") : "Feedback is ready, but the practice log could not be saved in this browser.", !stored);
   $("review").querySelector("h3").focus();
 }

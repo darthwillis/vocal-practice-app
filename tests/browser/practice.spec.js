@@ -2,9 +2,15 @@ import { test, expect } from "@playwright/test";
 
 // Inject a deterministic synthetic microphone, leaving the app's real Web Audio capture,
 // timing, AudioWorklet, playback, analyser and persistence path intact.
-async function syntheticInput(page, midi = 64) {
-  await page.addInitScript(midi => {
+async function syntheticInput(page, midi = 64, gainValue = .2) {
+  await page.addInitScript(({midi, gainValue}) => {
     window.references = [];
+    window.clickTimes = [];
+    const sourceStart = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration <= .03) window.clickTimes.push(args[0]);
+      return sourceStart.apply(this, args);
+    };
     const original = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...args) {
       if (this.type === "triangle") window.references.push(this.frequency.value);
@@ -14,14 +20,14 @@ async function syntheticInput(page, midi = 64) {
       const context = new AudioContext();
       await context.resume();
       const osc = context.createOscillator(), gain = context.createGain();
-      gain.gain.value = .2;
+      gain.gain.value = gainValue;
       osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
       const input = context.createMediaStreamDestination();
       osc.connect(gain).connect(input); osc.start();
       window.input = input.stream;
       return input.stream;
     };
-  }, midi);
+  }, {midi, gainValue});
 }
 test("ear training only cues Do; no feedback before Done; compare and retain numeric results only", async ({page}) => {
   const errors = [], writes = [];
@@ -37,6 +43,7 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(page.locator("#review")).toBeHidden();
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([262]);
+  expect(await page.evaluate(() => window.clickTimes)).toEqual([]);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.locator("#review")).toContainText("3 in tune of 3 scored beats");
@@ -50,6 +57,33 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await page.getByRole("button",{name:"Practice log"}).click();
   await expect(page.getByRole("dialog")).toContainText("1 graded take · 3 scored beats");
   expect(writes).toEqual([]); expect(errors).toEqual([]);
+});
+test("optional count-in and singing clicks, low-gain octave feedback, and opt-in WAV export", async ({page}) => {
+  await syntheticInput(page,48,.001);
+  await page.goto("./"); await page.getByRole("tab",{name:"Ear training"}).click();
+  await page.getByLabel("Tempo").selectOption("120");
+  await page.getByLabel("Audible metronome").check();
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#stage-status")).toContainText("Recording stopped", {timeout:14000});
+  const times = await page.evaluate(() => window.clickTimes);
+  expect(times).toHaveLength(4 + 3);
+  times.slice(1).forEach((t,i) => expect(t - times[i]).toBeCloseTo(.5,6));
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([262]);
+  await expect(page.locator("#review")).toBeHidden();
+  await page.getByRole("button",{name:"Done & review"}).click();
+  await expect(page.getByRole("row",{name:/C4 C3 Different octave 1 octave lower/})).toHaveCount(3);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button",{name:"Save WAV"}).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("pitchbook-ear-ddd-C4-120bpm.wav");
+  const chunks = [];
+  for await (const part of await file.createReadStream()) chunks.push(part);
+  const bytes = Buffer.concat(chunks);
+  expect(bytes.toString("ascii",0,4)).toBe("RIFF");
+  expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
+  let peak = 0;
+  for (let i = 44; i < bytes.length; i += 2) peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
+  expect(peak).toBeGreaterThan(20); expect(peak).toBeLessThan(45);
 });
 test("mobile navigation, presets, independent timers, and permission-denied recovery", async ({page}) => {
   await page.setViewportSize({width:375,height:740});

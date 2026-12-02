@@ -37,6 +37,21 @@ export function tones(root, offsets, beat, when) {
   }
   return when + offsets.length * beat;
 }
+export function metronome(when, beat, beats) {
+  // A short, unpitched tap gives timing but no clue to the target note.
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .025), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let previous = 0;
+  for (let i = 0; i < data.length; i++) {
+    const noise = Math.random() * 2 - 1, t = i / ctx.sampleRate;
+    data[i] = .3 * (noise - previous) * Math.min(1, t / .001) * Math.exp(-t / .004);
+    previous = noise;
+  }
+  for (let i = 0; i < beats; i++) {
+    const tap = ctx.createBufferSource();
+    tap.buffer = buffer; tap.connect(ctx.destination); track(tap); tap.start(when + i * beat);
+  }
+}
 export function replay(samples, rate) {
   const buffer = ctx.createBuffer(1, samples.length, rate);
   buffer.copyToChannel(samples, 0);

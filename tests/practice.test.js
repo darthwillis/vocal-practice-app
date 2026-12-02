@@ -35,12 +35,12 @@ test("detuning sign, octave errors and repeat slots remain independent at common
       if (expected === null) assert.equal(got[i].cents, null);
       else assert.ok(Math.abs(got[i].cents - expected) <= 5, JSON.stringify(got));
     });
-    assert.deepEqual(got.map(n => verdict(n.cents)), ["Flat","Sharp","Unscored","In tune","Sharp"]);
+    assert.deepEqual(got.map(n => verdict(n.cents)), ["Flat","Sharp","Unscored","In tune","Different octave"]);
   }
 });
-test("quiet, noisy, unstable and missing windows never become fabricated correct notes", () => {
+test("silence, noise, unstable and missing windows never become fabricated correct notes", () => {
   const rate = 48000, beat = .5;
-  for (const audio of [new Float32Array(rate), sing(rate, beat, [60,60],.001), new Float32Array(0)]) {
+  for (const audio of [new Float32Array(rate), sing(rate, beat, [60,60],.00001), new Float32Array(0)]) {
     assert.ok(grade(audio,rate,beat,60,[0,0,0]).every(n => n.cents === null));
   }
   let seed = 43;
@@ -51,9 +51,28 @@ test("quiet, noisy, unstable and missing windows never become fabricated correct
   const early = grade(sing(rate,beat,[60]),rate,beat,60,[0,0,0]);
   assert.deepEqual(early.map(n => verdict(n.cents)), ["In tune","Unscored","Unscored"]);
 });
+test("low-gain voices with a strong overtone retain the fundamental, without forcing a target octave", () => {
+  for (const rate of [44100,48000]) {
+    for (const harmonic of [2,3]) {
+      const midi = 48.32, f = hz(midi);
+      const take = Float32Array.from({ length: rate / 2 }, (_, i) => {
+        const phase = i / rate * 2 * Math.PI * f;
+        return .001 * (.16 * Math.sin(phase) + Math.sin(harmonic * phase));
+      });
+      for (const [root, expected] of [[48,32], [60,-1168]]) {
+        const [{cents}] = grade(take,rate,.5,root,[0]);
+        assert.ok(cents !== null && Math.abs(cents - expected) < 5, `${harmonic}: ${cents} vs ${expected}`);
+      }
+    }
+    const taps = new Float32Array(rate);
+    for (const start of [.10,.60]) for (let j = 0; j < .025 * rate; j++)
+      taps[Math.floor(start * rate) + j] = .25 * Math.exp(-j / (.004 * rate)) * Math.sin(j * 2.45);
+    assert.ok(grade(taps,rate,.5,60,[0,0]).every(n => n.cents === null));
+  }
+});
 test("practice log counts direction, position and bias without averaging missing notes as zero", () => {
-  const { groups, totals } = summarize([{ notes: [ {offset:0,cents:35}, {offset:0,cents:-40}, {offset:2,cents:null}, {offset:0,cents:10} ] }]);
-  assert.deepEqual(totals, { scored:3, skipped:1 });
+  const { groups, totals } = summarize([{ notes: [ {offset:0,cents:35}, {offset:0,cents:-40}, {offset:2,cents:null}, {offset:0,cents:10}, {offset:0,cents:-1210}, {offset:0,cents:202} ] }]);
+  assert.deepEqual(totals, { scored:5, skipped:1, different:2 });
   assert.deepEqual(groups.get("Do"), { n:3, sum:5, Sharp:1, Flat:1, "In tune":1 });
   assert.equal(groups.get("Repeated").Flat, 1);
   assert.equal(groups.get("Descending").n, 1);

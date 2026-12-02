@@ -1,5 +1,5 @@
 import { degree, name } from "./music.js";
-import { verdict } from "./pitch.js";
+import { verdict, semitonesAway } from "./pitch.js";
 
 const key = "pitchbook.practice.v1";
 const limit = 200;
@@ -18,10 +18,11 @@ export function save(section, root, results) {
   localStorage.setItem(key, JSON.stringify([...read(), take].slice(-limit)));
 }
 export function summarize(rows) {
-  const groups = new Map(), totals = { scored: 0, skipped: 0 };
+  const groups = new Map(), totals = { scored: 0, skipped: 0, different: 0 };
   for (const { notes } of rows) notes.forEach(({ offset, cents }, i) => {
     if (cents === null) { totals.skipped++; return; }
     totals.scored++;
+    if (semitonesAway(cents)) { totals.different++; return; }
     const labels = [degree(offset), i === 0 ? "First note" : "Later notes"];
     if (i) labels.push(offset === notes[i - 1].offset ? "Repeated" : offset > notes[i - 1].offset ? "Ascending" : "Descending");
     for (const label of labels) {
@@ -39,12 +40,12 @@ export function renderLog(container) {
   if (rows) {
     const { groups, totals } = summarize(rows);
     const labels = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "First note", "Later notes", "Ascending", "Descending", "Repeated"];
-    container.innerHTML = `<p class="log-summary"><b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats · ${totals.skipped} unscored</p>` +
-      (totals.scored ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Average is the signed error in cents. Look at sharp and flat counts too: opposites can average to zero.</p>
+    container.innerHTML = `<p class="log-summary"><b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats (${totals.different} on a different note or octave) · ${totals.skipped} unscored</p>` +
+      (groups.size ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Tuning trends use beats nearest the target note. Different notes and octaves count separately, not as sharp or flat. Opposite errors can average to zero.</p>
         <div class="tablewrap"><table><thead><tr><th>Group</th><th>Beats</th><th>Flat</th><th>In tune</th><th>Sharp</th><th>Avg ¢</th></tr></thead><tbody>${labels.filter(l => groups.has(l)).map(l => {
           const g = groups.get(l);
           return `<tr><th scope="row">${l}</th><td>${g.n}</td><td>${g.Flat}</td><td>${g["In tune"]}</td><td>${g.Sharp}</td><td>${signed(Math.round(g.sum / g.n))}</td></tr>`;
-        }).join("")}</tbody></table></div>` : `<p>Finish a technique or ear-training take with a clear, steady note to start seeing pitch patterns here.</p>`) +
+        }).join("")}</tbody></table></div>` : `<p>Beats near the target note will appear here as tuning trends.</p>`) +
       (rows.length ? `<h3 class="log-section">Latest takes</h3><ol class="recent">${rows.slice(-5).reverse().map(t => `<li>${new Date(t.time).toLocaleDateString()} · ${t.section === "ear" ? "Ear training" : "Technique"} in ${name(t.root)} · ${t.notes.filter(n => n.cents !== null).length}/${t.notes.length} beats scored</li>`).join("")}</ol>` : "") +
       `<p class="hint">Last ${limit} graded takes in this browser only. Unscored beats don’t affect averages. Nothing syncs across devices; clearing site data removes the log. Audio is never stored in it.</p>`;
   }
