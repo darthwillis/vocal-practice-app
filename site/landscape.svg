@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 125" fill="none">
+  <defs><clipPath id="frame"><rect x="1" y="1" width="298" height="123" rx="14"/></clipPath><pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".7" fill="#785f40" opacity=".3"/></pattern></defs>
+  <g clip-path="url(#frame)"><rect width="300" height="125" fill="#f3e8cd"/><rect width="300" height="125" fill="url(#dots)"/>
+    <path d="M0 25h300M0 37h300M0 49h300M0 61h300M0 73h300" stroke="#c1bba4" stroke-width=".7"/>
+    <circle cx="201" cy="41" r="22" fill="#d77d55"/>
+    <path d="M-20 110q55-84 104-45t95 3t135-18v85H-20" fill="#91ab8f"/>
+    <path d="M-20 80q51-38 104 3t105 3t126-29v78H-20" fill="#467466"/>
+    <g stroke="#c4d2aa" stroke-width="1.5"><path d="M-10 77c58-41 88 34 153 29s108-63 172-41"/><path d="M-10 83c58-41 88 34 153 29s108-63 172-41"/><path d="M-10 89c58-41 88 34 153 29s108-63 172-41"/><path d="M-10 95c58-41 88 34 153 29s108-63 172-41"/><path d="M-10 101c58-41 88 34 153 29s108-63 172-41"/></g>
+    <g fill="#20483e"><ellipse cx="70" cy="40" rx="6.5" ry="4.3" transform="rotate(-20 70 40)"/><ellipse cx="96" cy="34" rx="6.5" ry="4.3" transform="rotate(-20 96 34)"/><path d="M75 41V17l27-7v25h-2V16l-23 6v18z"/></g></g>
+</svg>

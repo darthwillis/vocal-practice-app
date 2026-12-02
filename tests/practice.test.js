@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { techniques, chart, deck, hz, earNotes, reference } from "../site/music.js";
+import { grade, verdict } from "../site/pitch.js";
+import { summarize } from "../site/log.js";
+import { staff } from "../site/staff.js";
+
+test("the eight teaching patterns preserve every beat, including repeated joins", () => {
+  const a = "0,2,4,5,7,5,4,2,0", b = "0,4,7,4,0";
+  const c = "-3,-1,0,2,4,2,0,-1,-3", d = "-3,0,4,0,-3";
+  const up = "0,4,2,5,4,7,5,9,7,11,9,12,14,11,12";
+  const down = "12,9,11,7,9,5,7,4,5,2,4,0,2,-1,0";
+  assert.deepEqual(techniques.map(t => t[1].join(",")), [a,b,c,d,`${a},${b},-1,-3,${c},${d}`,up,down,`${up},${down}`]);
+});
+test("chart and shuffled deck cover all 27 triples; starting reference is always Do", () => {
+  assert.equal(chart.join(" "), "ddd ddr drd drr drm dmr ddm dmd dmm mmm mmd mdm mdd mrd mdr mmr mrm mrr rrr rrd rdr rdd rdm rmd rrm rmr rmm");
+  assert.equal(new Set(chart).size, 27);
+  assert.deepEqual(deck(true).sort((a,b) => a-b), deck(false));
+  for (const i of deck(false)) assert.deepEqual(reference("ear", "phrase", earNotes(i)), [0]);
+  assert.match(staff(71, [0,2,4]), /B4, C♯5, D♯5/);
+});
+function sing(rate, beat, actual, amplitude = .2) {
+  return Float32Array.from({ length: Math.round(actual.length * beat * rate) }, (_, i) => {
+    const note = actual[Math.min(actual.length - 1, Math.floor(i / (beat * rate)))];
+    if (note === null) return 0;
+    const phase = i / rate * 2 * Math.PI * hz(note);
+    return amplitude * (.6 * Math.sin(phase) + .4 * Math.sin(2 * phase) + .2 * Math.sin(3 * phase));
+  });
+}
+test("detuning sign, octave errors and repeat slots remain independent at common sample rates", () => {
+  for (const rate of [44100,48000]) {
+    const actual = [59.55,60.38, null, 64.05, 74];
+    const got = grade(sing(rate,.5,actual), rate,.5,60,[0,0,2,4,2]);
+    [-45,38,null,5,1200].forEach((expected, i) => {
+      if (expected === null) assert.equal(got[i].cents, null);
+      else assert.ok(Math.abs(got[i].cents - expected) <= 5, JSON.stringify(got));
+    });
+    assert.deepEqual(got.map(n => verdict(n.cents)), ["Flat","Sharp","Unscored","In tune","Sharp"]);
+  }
+});
+test("quiet, noisy, unstable and missing windows never become fabricated correct notes", () => {
+  const rate = 48000, beat = .5;
+  for (const audio of [new Float32Array(rate), sing(rate, beat, [60,60],.001), new Float32Array(0)]) {
+    assert.ok(grade(audio,rate,beat,60,[0,0,0]).every(n => n.cents === null));
+  }
+  let seed = 43;
+  const noise = Float32Array.from({length:rate}, () => {seed = (Math.imul(seed,1664525) + 1013904223) >>> 0; return seed / 2**32 - .5;});
+  assert.ok(grade(noise,rate,beat,60,[0,0]).every(n => n.cents === null));
+  const unstable = sing(rate,.25,[60,64]);
+  assert.equal(grade(unstable,rate,beat,60,[0])[0].reason, "Pitch moved within beat");
+  const early = grade(sing(rate,beat,[60]),rate,beat,60,[0,0,0]);
+  assert.deepEqual(early.map(n => verdict(n.cents)), ["In tune","Unscored","Unscored"]);
+});
+test("practice log counts direction, position and bias without averaging missing notes as zero", () => {
+  const { groups, totals } = summarize([{ notes: [ {offset:0,cents:35}, {offset:0,cents:-40}, {offset:2,cents:null}, {offset:0,cents:10} ] }]);
+  assert.deepEqual(totals, { scored:3, skipped:1 });
+  assert.deepEqual(groups.get("Do"), { n:3, sum:5, Sharp:1, Flat:1, "In tune":1 });
+  assert.equal(groups.get("Repeated").Flat, 1);
+  assert.equal(groups.get("Descending").n, 1);
+  assert.equal(groups.get("First note").Sharp, 1);
+  assert.equal(groups.get("Later notes").n, 2);
+});

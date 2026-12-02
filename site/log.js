@@ -1,0 +1,61 @@
+import { degree, name } from "./music.js";
+import { verdict } from "./pitch.js";
+
+const key = "pitchbook.practice.v1";
+const limit = 200;
+const valid = t => t && ["ear", "technique"].includes(t.section) &&
+  Number.isSafeInteger(t.time) && Number.isInteger(t.root) && t.root >= 36 && t.root <= 71 &&
+  Array.isArray(t.notes) && t.notes.length > 0 && t.notes.length <= 31 &&
+  t.notes.every(n => n && Number.isInteger(n.offset) && n.offset >= -3 && n.offset <= 14 &&
+    (n.cents === null || Number.isFinite(n.cents)));
+function read() {
+  const rows = JSON.parse(localStorage.getItem(key) ?? "[]");
+  if (!Array.isArray(rows) || !rows.every(valid)) throw new Error("Unrecognized practice log data.");
+  return rows;
+}
+export function save(section, root, results) {
+  const take = { time: Date.now(), section, root, notes: results.map(({ offset, cents }) => ({ offset, cents })) };
+  localStorage.setItem(key, JSON.stringify([...read(), take].slice(-limit)));
+}
+export function summarize(rows) {
+  const groups = new Map(), totals = { scored: 0, skipped: 0 };
+  for (const { notes } of rows) notes.forEach(({ offset, cents }, i) => {
+    if (cents === null) { totals.skipped++; return; }
+    totals.scored++;
+    const labels = [degree(offset), i === 0 ? "First note" : "Later notes"];
+    if (i) labels.push(offset === notes[i - 1].offset ? "Repeated" : offset > notes[i - 1].offset ? "Ascending" : "Descending");
+    for (const label of labels) {
+      if (!groups.has(label)) groups.set(label, { n: 0, sum: 0, Sharp: 0, Flat: 0, "In tune": 0 });
+      const g = groups.get(label); g.n++; g.sum += cents; g[verdict(cents)]++;
+    }
+  });
+  return { groups, totals };
+}
+const signed = n => n > 0 ? `+${n}` : String(n);
+export function renderLog(container) {
+  let rows;
+  try { rows = read(); }
+  catch { container.innerHTML = "<p>The saved log could not be read. Browser storage may be unavailable, or its data may be damaged.</p>"; }
+  if (rows) {
+    const { groups, totals } = summarize(rows);
+    const labels = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "First note", "Later notes", "Ascending", "Descending", "Repeated"];
+    container.innerHTML = `<p class="log-summary"><b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats · ${totals.skipped} unscored</p>` +
+      (totals.scored ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Average is the signed error in cents. Look at sharp and flat counts too: opposites can average to zero.</p>
+        <div class="tablewrap"><table><thead><tr><th>Group</th><th>Beats</th><th>Flat</th><th>In tune</th><th>Sharp</th><th>Avg ¢</th></tr></thead><tbody>${labels.filter(l => groups.has(l)).map(l => {
+          const g = groups.get(l);
+          return `<tr><th scope="row">${l}</th><td>${g.n}</td><td>${g.Flat}</td><td>${g["In tune"]}</td><td>${g.Sharp}</td><td>${signed(Math.round(g.sum / g.n))}</td></tr>`;
+        }).join("")}</tbody></table></div>` : `<p>Finish a technique or ear-training take with a clear, steady note to start seeing pitch patterns here.</p>`) +
+      (rows.length ? `<h3 class="log-section">Latest takes</h3><ol class="recent">${rows.slice(-5).reverse().map(t => `<li>${new Date(t.time).toLocaleDateString()} · ${t.section === "ear" ? "Ear training" : "Technique"} in ${name(t.root)} · ${t.notes.filter(n => n.cents !== null).length}/${t.notes.length} beats scored</li>`).join("")}</ol>` : "") +
+      `<p class="hint">Last ${limit} graded takes in this browser only. Unscored beats don’t affect averages. Nothing syncs across devices; clearing site data removes the log. Audio is never stored in it.</p>`;
+  }
+  if (!rows || rows.length) {
+    const button = document.createElement("button");
+    button.className = "outline danger"; button.textContent = "Clear practice log";
+    button.onclick = () => {
+      if (!window.confirm("Permanently clear the practice log in this browser?")) return;
+      try { localStorage.removeItem(key); renderLog(container); }
+      catch { button.textContent = "Could not clear browser storage"; }
+    };
+    container.append(button);
+  }
+}

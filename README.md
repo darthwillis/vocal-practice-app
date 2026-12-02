@@ -1,2 +1,35 @@
-# vocal-practice-app
-A browser-based vocal practice studio for movable-do scales and ear training with feedback after you sing.
+# Pitchbook
+
+[Open the vocal practice room](https://darthwillis.github.io/vocal-practice-app/)
+
+Pitchbook is a small, browser-based voice notebook. Pick a comfortable Do and octave, listen, then sing **without a live tuner**. Open the same link on a phone, tablet or computer; no sign-in is needed.
+
+| Section | Practice |
+| --- | --- |
+| Warm-up | Use lip trills, humming or an open warm-up. Play Do or record a private listen-back; nothing is graded. |
+| Technique | Eight movable-Do patterns: major and la-based minor five-note scales and arpeggios, their combined sequence, and ascending, descending or combined thirds. Choose a full phrase or Do-only cue. |
+| Ear training & sight singing | Read 27 Do/Re/Mi triples in chart order or a shuffled deck, as solfège or on a treble staff. **Only Do** sounds before you sing, whichever note starts the phrase. |
+| Song work | Practice a passage in free time. Record and replay up to two minutes without pretending to grade an unknown melody. |
+
+Each section has a separately controlled stopwatch; changing sections pauses it. For graded practice, press **Start take**, allow microphone access, hear the reference, wait for the four-beat visual count-in, and sing one note per highlighted beat. Press **Done & review** to see each note's pitch and signed difference in cents. Compare the correct phrase with your take. The microphone stops automatically one beat after the phrase; feedback still waits for Done.
+
+### Reading feedback
+
+100 cents is one semitone; within ±25 cents counts as in tune. The estimator looks for a stable, periodic pitch in several windows in the middle of each scheduled beat. Silence, weak input and inconsistent pitch can be **unscored** rather than counted as mistakes. Missing a beat doesn't shift the rest of the phrase. Beat slots can measure pitch across repeated notes but cannot tell a held note from two separately articulated ones. The app expects one voice, not accompaniment, and does not transcribe freely timed singing. Use headphones and a quiet room; Bluetooth latency, microphone processing, vibrato and other pitched sound can affect the result.
+
+### Privacy and storage
+
+Web Audio processes sound on-device; the static app has no accounts, analytics, backend or external runtime dependencies. The latest take is kept in memory only, replaced by a new take or a change of exercise/settings, and lost on reload. The practice log stores only the most recent 200 graded takes' timestamps, roots, sections and numerical note results in this browser's local storage. It shows sharp/flat counts and average error by degree, interval direction and first vs. later notes. **It does not sync across devices or browsers.** Clearing browser data or the log removes it. Microphone capture requires a modern browser, HTTPS (or localhost), and permission. Tone playback and the section timers work without microphone permission.
+
+### Run or test locally
+
+The deployable app is entirely in `site/`; no build is needed.
+
+```sh
+npm start                         # Python 3 static server at http://127.0.0.1:4173
+npm test                          # Node 22+; exact patterns and synthetic audio checks
+npm ci && npx playwright install chromium
+npm run test:browser              # Chromium, synthetic microphone, no physical input needed
+```
+
+GitHub Pages is configured for **GitHub Actions**. Pushes to `main` run unit and browser tests and deploy only the `site/` artifact. To run the browser checks against an existing deployment, set `PRACTICE_URL` to its HTTPS URL including the trailing slash.

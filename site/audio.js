@@ -1,0 +1,71 @@
+import { hz } from "./music.js";
+
+let ctx, loaded, sources = new Set();
+export async function audio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) throw new Error("This browser does not support Web Audio. Try a current Safari, Chrome, Edge or Firefox.");
+  ctx ??= new Audio();
+  await ctx.resume();
+  return ctx;
+}
+export async function microphone() {
+  if (!navigator.mediaDevices?.getUserMedia || !ctx?.audioWorklet) {
+    throw new Error("Microphone practice needs a modern browser on HTTPS or localhost. Open the app directly in your browser.");
+  }
+  loaded ??= ctx.audioWorklet.addModule(new URL("./capture-worklet.js", import.meta.url)).catch(e => { loaded = null; throw e; });
+  await loaded;
+  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+}
+function track(source, other) {
+  sources.add(source);
+  source.onended = () => { source.disconnect(); other?.disconnect(); sources.delete(source); };
+}
+export function stopPlayback() {
+  for (const source of sources) source.stop();
+  sources.clear();
+}
+export function tones(root, offsets, beat, when) {
+  for (let i = 0; i < offsets.length; i++) {
+    const start = when + i * beat, end = start + beat * 0.84;
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = "triangle"; osc.frequency.value = hz(root + offsets[i]);
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(0.19, start + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.09, end - 0.04);
+    gain.gain.linearRampToValueAtTime(0, end);
+    osc.connect(gain).connect(ctx.destination); track(osc, gain); osc.start(start); osc.stop(end);
+  }
+  return when + offsets.length * beat;
+}
+export function replay(samples, rate) {
+  const buffer = ctx.createBuffer(1, samples.length, rate);
+  buffer.copyToChannel(samples, 0);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer; source.connect(ctx.destination); track(source); source.start();
+  return ctx.currentTime + buffer.duration;
+}
+export function capture(stream, start, maxSeconds, onFinish, onError) {
+  const source = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, "take-capture", {
+    channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
+    processorOptions: { startFrame: Math.round(start * ctx.sampleRate), maxFrames: Math.ceil(maxSeconds * ctx.sampleRate) }
+  });
+  node.port.onmessage = ({ data }) => { clean(); onFinish(data); };
+  node.onprocessorerror = () => { clean(); onError(new Error("Audio capture stopped unexpectedly. Please try another take.")); };
+  const interrupted = () => {
+    if (ctx.state !== "running" || stream.getAudioTracks().some(t => t.readyState === "ended")) {
+      clean(); onError(new Error("The audio input was interrupted. Reconnect your microphone and start again."));
+    }
+  };
+  ctx.addEventListener("statechange", interrupted);
+  stream.getAudioTracks().forEach(t => t.addEventListener("ended", interrupted));
+  function clean() {
+    ctx.removeEventListener("statechange", interrupted);
+    stream.getTracks().forEach(t => { t.removeEventListener("ended", interrupted); t.stop(); });
+    node.port.onmessage = null; node.onprocessorerror = null; node.port.close();
+    source.disconnect(); node.disconnect();
+  }
+  // The worklet leaves its output silent: never monitor the microphone through speakers.
+  source.connect(node).connect(ctx.destination);
+  return { finish: () => node.port.postMessage("finish"), cancel: clean };
+}

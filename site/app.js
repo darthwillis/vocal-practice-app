@@ -1,0 +1,224 @@
+import { techniques, chart, earNotes, keys, degree, name, reference, deck } from "./music.js";
+import { audio, microphone, capture, tones, replay, stopPlayback } from "./audio.js";
+import { grade, verdict, tolerance } from "./pitch.js";
+import { save, renderLog } from "./log.js";
+import { staff } from "./staff.js";
+
+const $ = id => document.getElementById(id);
+const icon = id => `<svg class="icon" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const sections = [
+  ["warm", "Warm-up", "warm"], ["technique", "Technique", "tech"],
+  ["ear", "Ear training", "ear"], ["song", "Song work", "song"]
+];
+const warmups = [
+  ["Lip trills", "Start on a comfortable note and let the lips flutter on a gentle glide. Follow your teacher’s pattern at your own pace."],
+  ["Gentle humming", "Hum the reference softly, then explore a small, comfortable range. Listen back for ease and evenness."],
+  ["Open warm-up", "Use the reference as a starting point for your own warm-up. Leave the microphone off or record a short listen-back."]
+];
+const options = Object.fromEntries(sections.map(([id]) => [id, { key: 0, octave: 4, bpm: 80, preset: 0, warmup: 0, mode: "phrase", order: "chart", display: "solfege" }]));
+const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, since: null }]));
+let section = "warm", cards = deck(false), cardPos = 0;
+let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
+let phase = "idle", ctx;
+const opt = () => options[section];
+const root = () => (opt().octave + 1) * 12 + opt().key;
+const isGraded = () => ["technique", "ear"].includes(section);
+const seq = () => section === "technique" ? techniques[opt().preset][1] : section === "ear" ? earNotes(cards[cardPos]) : [];
+const fmt = ms => `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+const select = (id, label, pairs, selected) => `<label><span id="${id}-label">${label}</span><select id="${id}" aria-labelledby="${id}-label">${pairs.map(([value, text]) => `<option value="${value}"${selected === value ? " selected" : ""}>${text}</option>`).join("")}</select></label>`;
+const indexed = values => values.map((v, i) => [i, v]);
+function say(text, error = false) { $("stage-status").textContent = text; $("stage-status").classList.toggle("error", error); }
+function stopSound() {
+  stopPlayback(); playing = null; playbackEnd = 0;
+}
+function discard() {
+  generation++;
+  recording?.cancel(); recording = null; session = null; phase = "idle";
+  stopSound(); lastTake = null; $("review").hidden = true; $("review").replaceChildren();
+  $("live-beat").textContent = ""; say("");
+}
+function updateTimer() {
+  const t = timers[section];
+  const display = fmt(t.elapsed + (t.since === null ? 0 : performance.now() - t.since));
+  if ($("clock").textContent !== display) $("clock").textContent = display;
+  const action = t.since === null ? "Start" : "Pause";
+  if ($("timer-toggle").textContent !== action) $("timer-toggle").textContent = action;
+}
+function pauseTimer() {
+  const t = timers[section];
+  if (t.since !== null) { t.elapsed += performance.now() - t.since; t.since = null; }
+}
+$("timer-toggle").onclick = () => { if (timers[section].since === null) timers[section].since = performance.now(); else pauseTimer(); updateTimer(); };
+$("reset").onclick = () => { timers[section] = { elapsed: 0, since: null }; updateTimer(); };
+$("tabs").innerHTML = sections.map(([id, label, glyph], i) => `<button role="tab" class="tab" id="tab-${id}" aria-controls="section">${icon(glyph)}${label}<span class="num" aria-hidden="true">0${i + 1}</span></button>`).join("");
+function switchTo(id) {
+  if (id !== section) { pauseTimer(); discard(); section = id; }
+  draw();
+}
+sections.forEach(([id], i) => {
+  const tab = $(`tab-${id}`);
+  tab.onclick = () => switchTo(id);
+  tab.onkeydown = e => {
+    const next = ({ ArrowLeft: (i + 3) % 4, ArrowRight: (i + 1) % 4, Home: 0, End: 3 })[e.key];
+    if (next !== undefined) { e.preventDefault(); const n = sections[next][0]; switchTo(n); $(`tab-${n}`).focus(); }
+  };
+});
+
+function settings() {
+  const o = opt();
+  let html = "";
+  if (section === "warm") html += select("warmup", "Exercise", indexed(warmups.map(w => w[0])), o.warmup);
+  if (section === "technique") html += select("preset", "Pattern", indexed(techniques.map(t => t[0])), o.preset);
+  if (section === "ear") {
+    html += select("order", "Practice order", [["chart", "Chart order"], ["shuffle", "Shuffle deck"]], o.order) +
+      select("display", "Read as", [["solfege", "Solfège"], ["staff", "Treble staff"]], o.display) +
+      select("card", "Phrase", cards.map((c, i) => [i, `${String(c + 1).padStart(2, "0")} · ${earNotes(c).map(degree).join(" ")}`]), cardPos) +
+      `<div class="pager"><button class="small" id="back" aria-label="Previous phrase">←</button><span>${cardPos + 1} of 27</span><button class="small" id="next" aria-label="Next phrase">→</button></div>`;
+  }
+  html += `<div class="field-pair">${select("key", "Root / Do", indexed(keys), o.key)}${select("octave", "Octave", [2,3,4].map(v => [v,v]), o.octave)}</div>`;
+  if (isGraded()) html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
+  if (section === "technique") html += select("mode", "Reference", [["phrase", "Full phrase"], ["root", "Do only"]], o.mode);
+  html += `<p class="hint">${section === "ear" ? "Only Do plays before you sing, even if the first note is Re or Mi." : section === "technique" ? "One note per beat. Minor patterns begin on La, below the selected Do." : "Choose a comfortable register. The section timer works without the microphone."}</p>`;
+  $("settings").innerHTML = html;
+}
+function changeSetting(id, value) {
+  discard();
+  if (id === "card") cardPos = Number(value);
+  else {
+    opt()[id] = typeof opt()[id] === "number" ? Number(value) : value;
+    if (id === "order") { cards = deck(value === "shuffle"); cardPos = 0; }
+  }
+  draw(); $(id)?.focus();
+}
+$("settings").onchange = e => { if (e.target.matches("select")) changeSetting(e.target.id, e.target.value); };
+$("settings").onclick = e => {
+  const id = e.target.closest("button")?.id;
+  if (id === "next" || id === "back") {
+    discard(); cardPos = (cardPos + (id === "next" ? 1 : 26)) % 27; draw(); $(id).focus();
+  }
+};
+function draw() {
+  const n = sections.findIndex(s => s[0] === section);
+  sections.forEach(([id]) => { const t = $(`tab-${id}`); t.setAttribute("aria-selected", String(id === section)); t.tabIndex = id === section ? 0 : -1; });
+  $("section").setAttribute("aria-labelledby", `tab-${section}`);
+  $("kicker").textContent = `Section 0${n + 1} / 04`;
+  $("chapter-title").textContent = section === "ear" ? "Ear training & sight singing" : sections[n][1];
+  $("grade-mode").textContent = isGraded() ? "After-take feedback" : "Ungraded";
+  let title, copy;
+  if (section === "warm") [title, copy] = warmups[opt().warmup];
+  if (section === "song") [title, copy] = ["Song passage", "Pick one passage and a starting key. Sing at your own pace, then replay your phrasing. There’s no score to match here."];
+  if (section === "technique") [title, copy] = [techniques[opt().preset][0], "Listen to the reference, use the four-beat count-in, then sing one note on each highlighted beat."];
+  if (section === "ear") [title, copy] = [`Phrase ${String(cards[cardPos] + 1).padStart(2, "0")}`, "Hear Do, then imagine all three notes during the count-in. Sing one per beat. No pitch hints until you press Done."];
+  $("exercise-name").textContent = title; $("instruction").textContent = copy;
+  $("score").innerHTML = isGraded() ? (section === "ear" && opt().display === "staff" ? staff(root(), seq()) :
+    `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
+    `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
+  $("take-hint").textContent = isGraded() ? "Headphones recommended. Follow the visual beat; pitch is checked only after the take." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
+  settings(); controls(); updateTimer();
+}
+function controls() {
+  const busy = phase !== "idle";
+  $("settings").querySelectorAll("button,select").forEach(el => { el.disabled = busy; });
+  $("begin").hidden = $("preview").hidden = busy; $("cancel").hidden = !busy;
+  $("done").hidden = !["sing", "ready"].includes(phase);
+  $("open-log").disabled = busy;
+  $("preview").innerHTML = icon("play") + (playing === "preview" ? "Stop playback" : section === "technique" && opt().mode === "phrase" ? "Play phrase" : "Play Do");
+  if ($("correct")) $("correct").textContent = playing === "correct" ? "Stop reference" : "Play correct phrase";
+  if ($("listen")) $("listen").textContent = playing === "listen" ? "Stop my take" : "Play my take";
+}
+async function play(which) {
+  const same = playing === which;
+  const gen = ++generation; stopSound(); controls();
+  if (same) return;
+  try {
+    ctx = await audio(); if (gen !== generation) return;
+    playing = which;
+    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : tones(root(), which === "correct" ? seq() : reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + 0.045);
+    controls();
+  } catch (e) { stopSound(); controls(); say(e.message || "Playback failed.", true); }
+}
+$("preview").onclick = () => play("preview");
+function fail(e) {
+  discard(); controls();
+  say(({ NotAllowedError: "Microphone access was not allowed. Enable it in this site’s browser settings and try again. Tone playback still works.", NotFoundError: "No microphone found. Connect an input device and try again.", NotReadableError: "The microphone is busy or unavailable. Check your input device and try again." })[e.name] || e.message || "Audio is unavailable. Try again in your browser.", true);
+}
+function highlight(index) {
+  $("score").querySelectorAll("[data-slot]").forEach(el => el.classList.toggle("beating", Number(el.dataset.slot) === index));
+}
+function tick() {
+  updateTimer();
+  if (playing && ctx.currentTime >= playbackEnd) { stopSound(); controls(); }
+  if (!session || phase === "ready" || phase === "finishing") return;
+  const { count, start, beat, offsets } = session, now = ctx.currentTime;
+  const next = now < count ? "reference" : now < start ? "count" : "sing";
+  if (next !== phase) {
+    phase = next;
+    say(next === "reference" ? (section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.") : next === "count" ? "Get ready to sing." : "Recording · sing now."); controls();
+    if (next === "sing") $("done").focus({ preventScroll: true });
+  }
+  const i = Math.floor((now - start) / beat);
+  if (phase === "sing") {
+    $("live-beat").textContent = isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}` : "Phrase complete · press Done") : fmt((now - start) * 1000);
+    highlight(i);
+  } else $("live-beat").textContent = phase === "count" ? `Count in · ${Math.ceil((start - now) / beat)}` : "";
+}
+async function begin() {
+  discard(); const gen = generation;
+  phase = "permission"; controls(); $("cancel").focus({ preventScroll: true }); say("Waiting for microphone access…");
+  let stream;
+  try {
+    ctx = await audio(); if (gen !== generation) return;
+    stream = await microphone();
+    if (gen !== generation) { stream.getTracks().forEach(t => t.stop()); return; }
+    const beat = 60 / opt().bpm, offsets = seq(), when = ctx.currentTime + 0.15;
+    const count = tones(root(), reference(section, opt().mode, offsets), beat, when);
+    const start = count + beat * (isGraded() ? 4 : 2);
+    session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root() };
+    const limit = isGraded() ? (offsets.length + 1) * beat : 120;
+    recording = capture(stream, start, limit, samples => {
+      if (gen !== generation) return;
+      recording = null; lastTake = { samples, rate: session.rate };
+      if (phase === "finishing") finishReview();
+      else {
+        phase = "ready"; controls(); highlight(-1); $("live-beat").textContent = "";
+        say("Recording stopped. Press Done to review your take."); $("done").focus({ preventScroll: true });
+      }
+    }, e => { if (gen === generation) fail(e); });
+    tick();
+  } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
+}
+$("begin").onclick = begin;
+$("cancel").onclick = () => { discard(); draw(); say("Take cancelled. Nothing was saved."); $("begin").focus(); };
+$("done").onclick = () => {
+  if (phase === "ready") finishReview();
+  else if (phase === "sing") { phase = "finishing"; controls(); say("Preparing your take…"); recording.finish(); }
+};
+function finishReview() {
+  const s = session;
+  phase = "idle"; session = null; stopSound(); controls(); highlight(-1); $("live-beat").textContent = "";
+  const { samples, rate } = lastTake;
+  if (!samples.length) { say("No audio was captured. Please try again.", true); return; }
+  const graded = isGraded();
+  let feedback = "<p>Listen back for the detail you worked on. This free-time take isn’t pitch graded.</p>", stored = true;
+  if (graded) {
+    const results = grade(samples, rate, s.beat, s.root, s.offsets);
+    const measured = results.filter(r => r.cents !== null);
+    feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${results.length - measured.length} unscored</p>
+      <div class="tablewrap"><table aria-label="Pitch feedback by beat"><thead><tr><th>Beat</th><th>Target</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${results.map(({ offset, cents, reason }, i) => `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(s.root + offset)}</td><td class="${verdict(cents).replace(" ", "").toLowerCase()}">${verdict(cents)}</td><td>${cents === null ? reason : `${cents > 0 ? "+" : ""}${cents} ¢`}</td></tr>`).join("")}</tbody></table></div>
+      <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
+    try { save(section, s.root, results); } catch { stored = false; }
+  }
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}</div>${feedback}`;
+  $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");
+  say(stored ? (graded ? "Take reviewed · results added to your practice log." : "Take ready · audio is available until you change exercises or start again.") : "Feedback is ready, but the practice log could not be saved in this browser.", !stored);
+  $("review").querySelector("h3").focus();
+}
+$("open-log").onclick = () => { stopSound(); controls(); renderLog($("log-body")); $("log").showModal(); };
+$("close-log").onclick = () => $("log").close();
+function leave() {
+  const interrupted = phase !== "idle";
+  discard(); draw(); if (interrupted) say("Take discarded when the page was interrupted. Start again when ready.");
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && phase !== "idle") leave(); });
+window.addEventListener("pagehide", leave);
+draw(); setInterval(tick, 60);

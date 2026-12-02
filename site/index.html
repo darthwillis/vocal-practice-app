@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f6ef"><meta name="description" content="A private vocal practice room. Choose a root, hear a reference, sing a phrase, and review your pitch after the take.">
+  <title>Pitchbook · Vocal practice room</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
+</head><body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M4 4h13a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2V4Zm3 0v16m3-11h6m-6 4h4"/></symbol>
+    <symbol id="i-warm" viewBox="0 0 24 24"><path d="M2 12c3-10 5 10 8 0s5 10 8 0 4 0 4 0"/></symbol>
+    <symbol id="i-tech" viewBox="0 0 24 24"><path d="M3 19v-5h6V9h6V4h6"/></symbol>
+    <symbol id="i-ear" viewBox="0 0 24 24"><path d="M6 9a7 7 0 0 1 14 0c0 4-2 5-5 8-1 1-1 4-4 4a4 4 0 0 1-4-3m3-9a3 3 0 0 1 6 0c0 3-3 3-3 6"/></symbol>
+    <symbol id="i-song" viewBox="0 0 24 24"><path d="M9 17V6l11-3v11M9 9l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 5v5h5m-4.5-1a8 8 0 1 1 .5 7"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 18v4m-3 0h6"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h12m5 0h1"/><circle cx="11" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></symbol>
+    <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v5l3 2M10 2h4"/></symbol>
+  </defs></svg>
+  <header class="mast"><div class="wrap mast-in"><div class="brand"><img src="./mark.svg" width="38" height="38" alt=""><b>Pitchbook</b><span>Voice studio</span></div><button id="open-log" class="outline"><svg class="icon"><use href="#i-log"/></svg>Practice log</button></div></header>
+  <main class="wrap">
+    <div class="hero"><div><p class="eyebrow"><span class="dot"></span> Your voice notebook</p><h1>Practice room<span>.</span></h1><p>Hear the reference. Sing from memory. Reflect after the take.</p></div><img src="./landscape.svg" alt="" width="270" height="113"></div>
+    <nav id="tabs" role="tablist" aria-label="Practice sections"></nav>
+    <section id="section" role="tabpanel">
+      <div class="chapter"><div><p id="kicker" class="eyebrow"></p><h2 id="chapter-title"></h2></div>
+      <div class="timer"><div><span class="eyebrow">Section timer</span><strong id="clock" role="timer">00:00</strong></div><button id="timer-toggle" class="small">Start</button><button id="reset" class="icon-button" aria-label="Reset section timer"><svg class="icon"><use href="#i-reset"/></svg></button></div></div>
+      <div class="grid">
+        <aside class="card setup"><h3><svg class="icon"><use href="#i-sliders"/></svg>Setup</h3><div id="settings"></div></aside>
+        <article class="card stage"><div class="stage-head"><span class="eyebrow">On the stand</span><span class="badge" id="grade-mode"></span></div>
+          <h3 id="exercise-name"></h3><p id="instruction" class="copy"></p>
+          <div class="score" id="score"></div>
+          <div id="stage-status" role="status" aria-live="polite"></div><div id="live-beat" aria-live="off"></div>
+          <div class="actions">
+            <button id="begin" class="primary"><svg class="icon"><use href="#i-mic"/></svg>Start take</button>
+            <button id="preview" class="outline"></button>
+            <button id="done" class="primary" hidden>Done &amp; review</button>
+            <button id="cancel" class="outline" hidden>Cancel take</button>
+          </div>
+          <p id="take-hint" class="hint"></p>
+          <div id="review" hidden></div>
+        </article>
+      </div>
+    </section>
+    <footer><span><span class="dot"></span> Private by design</span> Audio stays on this device. Your practice log stays in this browser.</footer>
+  </main>
+  <dialog id="log" aria-labelledby="log-title"><div class="dialog-head"><div><p class="eyebrow">Your voice notebook</p><h2 id="log-title">Practice log</h2></div><button id="close-log" class="outline">Close</button></div><div id="log-body"></div></dialog>
+  <noscript>Pitchbook needs JavaScript to play tones and process your microphone on this device.</noscript>
+</body></html>
