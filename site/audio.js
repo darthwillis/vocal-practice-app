@@ -44,10 +44,11 @@ export function heardTime() {
   }
   return ctx.currentTime - (ctx.outputLatency || 0);
 }
-export function tones(root, offsets, beat, when, sound) {
+export function tones(root, offsets, beat, when, sound, output = ctx.destination, until = Infinity) {
   for (let i = 0; i < offsets.length; i++) {
-    if (offsets[i] === null) continue;
     const start = when + i * beat, end = start + beat * 0.84;
+    if (start >= until) break;
+    if (offsets[i] === null) continue;
     if (sound === "piano") {
       // Nine two-second strikes, C2 through C6 in six-semitone steps.
       const midi = root + offsets[i], index = Math.max(0, Math.min(8, Math.round((midi - 36) / 6)));
@@ -56,8 +57,8 @@ export function tones(root, offsets, beat, when, sound) {
       gain.gain.setValueAtTime(.48, start);
       gain.gain.setValueAtTime(.48, end - .05);
       gain.gain.linearRampToValueAtTime(0, end);
-      source.connect(gain).connect(ctx.destination); track(source, gain);
-      source.start(start, 2 * index); source.stop(end);
+      source.connect(gain).connect(output); track(source, gain);
+      source.start(start, 2 * index); source.stop(Math.min(end, until));
       continue;
     }
     const osc = ctx.createOscillator(), gain = ctx.createGain();
@@ -66,7 +67,7 @@ export function tones(root, offsets, beat, when, sound) {
     gain.gain.linearRampToValueAtTime(0.19, start + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.09, end - 0.04);
     gain.gain.linearRampToValueAtTime(0, end);
-    osc.connect(gain).connect(ctx.destination); track(osc, gain); osc.start(start); osc.stop(end);
+    osc.connect(gain).connect(output); track(osc, gain); osc.start(start); osc.stop(Math.min(end, until));
   }
   return when + offsets.length * beat;
 }
@@ -85,12 +86,12 @@ export function metronome(when, beat, beats) {
     tap.buffer = buffer; tap.connect(ctx.destination); track(tap); tap.start(when + i * beat);
   }
 }
-export function replay(samples, rate) {
+export function replay(samples, rate, when = ctx.currentTime) {
   const buffer = ctx.createBuffer(1, samples.length, rate);
   buffer.copyToChannel(samples, 0);
   const source = ctx.createBufferSource();
-  source.buffer = buffer; source.connect(ctx.destination); track(source); source.start();
-  return ctx.currentTime + buffer.duration;
+  source.buffer = buffer; source.connect(ctx.destination); track(source); source.start(when);
+  return when + buffer.duration;
 }
 export function capture(stream, start, maxSeconds, onFinish, onError) {
   const source = ctx.createMediaStreamSource(stream);

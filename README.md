@@ -8,12 +8,22 @@ All four sections start on **C3** and support root octaves **1–5**. The defaul
 
 | Section | Practice |
 | --- | --- |
-| Warm-up | Use lip trills, humming or an open warm-up. Play Do or record a private listen-back; nothing is graded. |
+| Warm-up | Sing along with a transposing piano pattern, with or without recording. Choose a lip trill, straw in air or water, hum, syllable exercise, or open warm-up. Nothing is graded. |
 | Technique | Read all eight movable-Do patterns in solfège or on a treble staff, with rests and octave shifts marked. Choose a full phrase or Do-only cue. |
 | Ear training & sight singing | Read 27 Do/Re/Mi triples in chart order or a shuffled deck, as solfège or on a treble staff. **Only Do** sounds before you sing, whichever note starts the phrase. |
 | Song work | Practice a passage in free time. Record and replay up to two minutes without pretending to grade an unknown melody. |
 
 In **Major & minor sequence** and **Thirds round trip**, consecutive identical syllables at pattern joins are separated by one beat of rest. Sing both notes (for example, **Do · Rest · Do**). The reference leaves that beat silent, the metronome keeps counting, and the rest does not affect your score or practice log.
+
+### Piano-guided warm-ups
+
+Pick a vocal exercise independently of the piano pattern. Choices include the major triad **Do–Mi–Sol–Mi–Do**, the fifth **Do–Sol–Do**, three- and five-note scales, and the descending five-note scale. The displayed **sung range** includes every note of the pattern. The route selectors set the roots, not the top and bottom notes of your voice.
+
+Choose **Start → end** for an ascending or descending run, **Start → end → start** for a round trip, or **Turn → pass start → finish** to continue past your starting key. For example, start at C3, turn at E3 and finish at A2. The piano repeats the whole pattern in each key, stepping by one semitone, with one breath beat between keys and no doubled turning root. Equal start/end in a one-way or round trip plays just one key. Choose **Free time** for the original unaccompanied listen-back.
+
+**Play warm-up** plays the entire route without asking for the mic. **Start take** gives the starting Do, waits for the microphone, counts four, then plays the piano while recording only the microphone. Wear headphones so the guide doesn’t bleed into the mic. After **Done & review**, switch **Include piano on playback** on or off, even mid-note. The guide is recreated from the route, not baked into the recording; **Save WAV** exports only the mic. Guided recordings allow up to eight minutes (subject to a 24-million-sample budget at the device’s sample rate); longer routes can be played without recording. Free-time takes retain their two-minute limit.
+
+**Teaching references:** [Cardon Studios’ scale library](https://cardonstudios.com/vocal-exercises/) describes triads, stepwise scales and a 1–5–1 fifth glide. The piano plays distinct guide notes; you can glide between them. [Brenda Earle Stokes’ piano guide](https://pianoandvoicewithbrenda.com/piano-for-singers-how-to-play-voice-exercises-on-piano/) describes taking the same pattern up or down by half steps. [Cardon Studios](https://cardonstudios.com/straw-phonation/) and [Cambridge University Hospitals](https://www.cuh.nhs.uk/patient-information/semi-occluded-vocal-tract-exercises/) discuss straw phonation, including gentle pitch movement. Syllables, gestures and the exact route are practice choices, not a prescribed vocal-health protocol. Use a comfortable range and your teacher’s guidance.
 
 Each section has a separately controlled stopwatch; changing sections pauses it. For graded practice, press **Start take**, allow microphone access, hear the reference, wait for the four-beat visual count-in, and sing one note per highlighted beat. Press **Done & review** to see each note's pitch and signed difference in cents. Compare the correct phrase with your take. The microphone stops automatically one beat after the phrase; feedback still waits for Done.
 

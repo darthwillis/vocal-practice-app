@@ -20,4 +20,5 @@ dialog{width:min(580px,calc(100% - 24px));max-height:87dvh;overflow:auto;backgro
 #beat-needle::before{content:"";display:block;width:4px;height:100%;margin-left:-2px;border-radius:2px;background:var(--green)}
 @media(prefers-reduced-motion:reduce){.beat-rail{display:none}}
 .setup .click-option{display:flex;align-items:center;gap:8px;min-height:44px;grid-column:1/-1;cursor:pointer}.click-option input{width:18px;height:18px;accent-color:var(--green)}
+.playback-mix{display:inline-flex;align-items:center;min-height:44px;gap:8px;font-weight:650;cursor:pointer}.playback-mix input{width:18px;height:18px;accent-color:var(--green)}
 .take-timeline{margin:18px 0;padding:12px;background:#f7f8f2;border:1px solid var(--rule);border-radius:10px}.take-timeline figcaption{font-weight:700;margin-bottom:8px}.plot-scroll{max-width:100%;overflow-x:auto}.take-plot{display:block;width:100%;font:11px system-ui,sans-serif;fill:var(--soft)}.plot-key{display:flex;gap:5px 16px;flex-wrap:wrap;font-size:.75rem}.plot-key b{font-size:1rem}.good{color:#237248}.near{color:#9a7008}.off{color:#ac3934}

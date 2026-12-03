@@ -250,6 +250,94 @@ test("combined phrase previews leave exactly one rest beat at each repeated syll
     times.slice(1).forEach((t,i) => expect(t-times[i]).toBeCloseTo(gaps.includes(i+1) ? 1 : .5,6));
   }
 });
+test("guided warm-up transposes during a take and independently mutes the piano on replay", async ({page}) => {
+  await syntheticInput(page,48,0); // silent mic: any signal during replay must be the piano
+  await page.goto("./"); await page.getByLabel("Vocal exercise").selectOption({label:"Vee vaa vee"});
+  await page.getByLabel("Piano pattern").selectOption("1");
+  await page.getByLabel("Ending root").selectOption("49"); await page.getByLabel("Tempo").selectOption("80");
+  await page.getByRole("button",{name:"Play warm-up"}).click();
+  await expect.poll(() => page.evaluate(() => window.references.map(Math.round))).toEqual([131,196,131,139,208,139]);
+  expect(await page.evaluate(() => window.input)).toBeUndefined();
+  await page.getByRole("button",{name:"Stop playback"}).click();
+  await page.evaluate(() => { window.references=[]; window.noteStarts=[]; });
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#stage-status")).toContainText("Recording stopped",{timeout:16000});
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131,131,196,131,139,208,139]);
+  const times = await page.evaluate(() => window.noteStarts);
+  expect(times[4] - times[3]).toBeCloseTo(1.5,4);
+  expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+  await page.getByRole("button",{name:"Done & review"}).click();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await page.evaluate(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function(...args) {
+      if (this instanceof GainNode && args[0]===this.context.destination) {
+        window.mix = this; window.meter = this.context.createAnalyser();
+        connect.call(this,window.meter);
+      }
+      return connect.apply(this,args);
+    };
+    window.peak = () => {
+      const data = new Float32Array(window.meter.fftSize);
+      window.meter.getFloatTimeDomainData(data);
+      return Math.max(...data.map(Math.abs));
+    };
+  });
+  await page.getByRole("button",{name:"Play my take"}).click();
+  await expect.poll(() => page.evaluate(() => window.peak())).toBeGreaterThan(.005);
+  const mix = page.getByLabel("Include piano on playback");
+  await mix.uncheck();
+  await expect.poll(() => page.evaluate(() => window.mix.gain.value)).toBeLessThan(.001);
+  await expect.poll(() => page.evaluate(() => window.peak())).toBeLessThan(.001);
+  await mix.check();
+  await expect.poll(() => page.evaluate(() => window.peak())).toBeGreaterThan(.005);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button",{name:"Save WAV"}).click();
+  const chunks = [];
+  for await (const part of await (await download).createReadStream()) chunks.push(part);
+  const wav = Buffer.concat(chunks);
+  expect(wav.length).toBeGreaterThan(44);
+  expect(wav.subarray(44).every(v=>v===0)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBeNull();
+});
+test("warm-up validates crossing routes, preserves free time, and offers playback for long routes", async ({page}) => {
+  await page.goto("./");
+  await page.getByLabel("Root route").selectOption("past");
+  await page.getByLabel("Finishing root").selectOption("49");
+  await expect(page.getByRole("button",{name:"Play warm-up"})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Start take"})).toBeDisabled();
+  await page.getByLabel("Finishing root").selectOption("47");
+  await expect(page.getByRole("button",{name:"Start take"})).toBeEnabled();
+  await page.getByLabel("Root route").selectOption("back");
+  await page.getByLabel("Turning root").selectOption("83");
+  await page.getByLabel("Piano pattern").selectOption("3");
+  await expect(page.getByRole("button",{name:"Play warm-up"})).toBeEnabled();
+  await expect(page.getByRole("button",{name:"Start take"})).toBeDisabled();
+  await expect(page.locator("#take-hint")).toContainText("over 8 minutes");
+  await page.getByLabel("Piano pattern").selectOption("-1");
+  await expect(page.getByRole("button",{name:"Play Do"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Start take"})).toBeEnabled();
+});
+test("finishing a warm-up early replays only the recorded portion of its route", async ({page}) => {
+  await syntheticInput(page,48);
+  await page.goto("./"); await page.getByLabel("Tempo").selectOption("120");
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#live-beat")).toContainText("Key 1 of 5",{timeout:9000});
+  await page.getByRole("button",{name:"Done & review"}).click();
+  await expect(page.getByLabel("Include piano on playback")).toBeChecked();
+  expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+  await page.evaluate(() => {
+    window.references=[]; window.noteStarts=[];
+    const original = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function(...args) {
+      if (args.length === 1) window.replayEnd = args[0] + this.buffer.duration;
+      return original.apply(this,args);
+    };
+  });
+  await page.getByRole("button",{name:"Play my take"}).click();
+  await expect.poll(() => page.evaluate(() => Math.round(window.references[0]))).toBe(131);
+  expect(await page.evaluate(() => window.noteStarts.every(t => t < window.replayEnd))).toBe(true);
+});
 test("song take can finish early and replay without receiving a grade or writing history", async ({page}) => {
   await syntheticInput(page,60);
   await page.goto("./"); await page.getByRole("tab",{name:"Song work"}).click();

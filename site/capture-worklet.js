@@ -9,7 +9,7 @@ class TakeCapture extends AudioWorkletProcessor {
   }
   finish() {
     if (!this.buffer) return;
-    const samples = this.buffer.slice(0, this.length);
+    const samples = this.length === this.buffer.length ? this.buffer : this.buffer.slice(0, this.length);
     this.port.postMessage(samples, [samples.buffer]);
     this.buffer = null;
   }
