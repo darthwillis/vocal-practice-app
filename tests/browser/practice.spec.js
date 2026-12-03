@@ -97,7 +97,31 @@ test("the log derives interval widths from existing takes without rewriting hist
   await expect(cells("Minor third up")).toHaveText(["1","0","0","0","-40"]);
   await expect(cells("Minor third down")).toHaveText(["0","0","1","0","+30"]);
   await expect(cells("Perfect fifth up")).toHaveText(["0","0","0","0","—"]);
+  const narrow = table.getByRole("row",{name:/Minor third up/}).locator(".result-mark");
+  const wide = table.getByRole("row",{name:/Minor third down/}).locator(".result-mark");
+  await expect(narrow).toHaveClass(/tone-low/);
+  await expect(wide).toHaveClass(/tone-high/);
+  await expect(wide).not.toHaveCSS("color",await narrow.evaluate(el=>getComputedStyle(el).color));
+  await expect(table.getByRole("row",{name:/Perfect fifth up/}).locator(".result-mark")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBe(saved);
+});
+test("review distinguishes a wrong note from its direction and an ungraded rest", async ({page}) => {
+  await syntheticInput(page,50); // D3 against the opening C3, D3, E3
+  await page.goto("./"); await page.getByRole("tab",{name:"Technique"}).click();
+  await page.getByLabel("Tempo").selectOption("120");
+  await page.getByLabel("Pattern").selectOption("4");
+  await page.getByLabel("Reference",{exact:true}).selectOption("root");
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#live-beat")).toContainText("Beat 4 of 33",{timeout:12000});
+  await page.getByRole("button",{name:"Done & review"}).click();
+  const table = page.getByRole("table",{name:"Pitch feedback by beat"});
+  const higher = table.getByRole("row",{name:/C3 D3 Different note 2 semitones higher/}).first();
+  const lower = table.getByRole("row",{name:/E3 D3 Different note 2 semitones lower/}).first();
+  await expect(higher.locator(".tone-miss")).toHaveText("Different note");
+  await expect(higher.locator(".tone-high")).toHaveText("2 semitones higher");
+  await expect(lower.locator(".tone-low")).toHaveText("2 semitones lower");
+  await expect(table.getByText("Not graded",{exact:true}).first()).toHaveClass(/tone-neutral/);
+  await expect(table.getByText("Unscored",{exact:true}).first()).toHaveClass(/tone-neutral/);
 });
 test("optional count-in and singing clicks, low-gain octave feedback, and opt-in WAV export", async ({page}) => {
   await syntheticInput(page,36,.001);

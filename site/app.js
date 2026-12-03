@@ -2,6 +2,7 @@ import { techniques, chart, earNotes, keys, degree, name, reference, deck, metro
 import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
 import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
+import { directionTone, pitchTone, mark } from "./feedback.js";
 import { staff } from "./staff.js";
 import { wav } from "./wav.js";
 import { timelineMarkup, movePlayhead } from "./timeline.js";
@@ -332,14 +333,14 @@ $("done").onclick = () => {
   else if (phase === "sing") { phase = "finishing"; clearCue(); stopSound(); controls(); say("Preparing your take…"); recording.finish(); }
 };
 function feedbackRow({ offset, cents, reason }, i, root) {
-  if (offset === null) return `<tr><td>${i + 1}</td><td>Rest</td><td>—</td><td colspan="2">Not graded</td></tr>`;
+  if (offset === null) return `<tr><td>${i + 1}</td><td>Rest</td><td>—</td><td colspan="2">${mark("Not graded", "neutral")}</td></tr>`;
   const target = root + offset, status = verdict(cents), delta = semitonesAway(cents);
   const unit = delta % 12 === 0 ? "octave" : "semitone";
   const distance = Math.abs(unit === "octave" ? delta / 12 : delta);
   const difference = cents === null ? reason : delta
     ? `${distance} ${unit}${distance === 1 ? "" : "s"} ${delta < 0 ? "lower" : "higher"}`
     : `${cents > 0 ? "+" : ""}${cents} ¢`;
-  return `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(target)}</td><td>${cents === null ? "—" : name(target + delta)}</td><td class="${status.replace(" ", "").toLowerCase()}">${status}</td><td>${difference}</td></tr>`;
+  return `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(target)}</td><td>${cents === null ? "—" : name(target + delta)}</td><td>${mark(status,pitchTone(cents))}</td><td class="result-ink tone-${directionTone(cents)}">${difference}</td></tr>`;
 }
 function enablePitchyTrial(panel, samples, rate, s, baseline) {
   const body = panel.querySelector(".comparison-body");
@@ -352,9 +353,9 @@ function enablePitchyTrial(panel, samples, rate, s, baseline) {
       const { comparePitchy } = await import("./pitchy-trial.js");
       if (!panel.open || !panel.isConnected) return;
       const other = comparePitchy(samples, rate, s.beat, s.root, s.offsets, baseline.entrySeconds);
-      const show = ({ offset, cents, reason }) => cents === null ? `Unscored · ${reason}` :
-        `${name(s.root + offset + semitonesAway(cents))} · ${cents > 0 ? "+" : ""}${cents} ¢ · ${verdict(cents)}`;
-      const rows = baseline.notes.map((n,i) => n.offset === null ? `<tr><td>${i+1}</td><td>Rest</td><td colspan="2">Not graded</td></tr>` :
+      const show = ({ offset, cents, reason }) => cents === null ? `${mark("Unscored","neutral")} · ${reason}` :
+        `${name(s.root + offset + semitonesAway(cents))} · <span class="result-ink tone-${directionTone(cents)}">${cents > 0 ? "+" : ""}${cents} ¢</span> · ${mark(verdict(cents),pitchTone(cents))}`;
+      const rows = baseline.notes.map((n,i) => n.offset === null ? `<tr><td>${i+1}</td><td>Rest</td><td colspan="2">${mark("Not graded","neutral")}</td></tr>` :
         `<tr><td>${i+1}</td><td>${degree(n.offset)} · ${name(s.root+n.offset)}</td><td>${show(n)}</td><td>${show(other[i])}</td></tr>`);
       body.innerHTML = `<p class="hint">Same recording, beat windows, and tuning tolerance. Cents are relative to the target, not the detected note. Only YIN is used for the timeline and practice log.</p>
         <div class="tablewrap"><table aria-label="YIN and Pitchy comparison"><thead><tr><th>Beat</th><th>Target</th><th>YIN</th><th>Pitchy</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;

@@ -33,6 +33,8 @@ The visual metronome swings with every reference, including a single **Do**. Eac
 
 ### Reading feedback
 
+In the review tables and practice log, green marks in-tune results, blue means low or narrow, and amber means high or wide. A different note or octave (or a reversed interval) is red; the difference column still indicates which direction you went. Gray marks unscored beats and ungraded rests, not pitch errors. The labels and signed differences remain readable without color.
+
 On a graded take, open **Compare with Pitchy** after **Done & review** to see Pitchy and YIN side by side for each beat. Both use the same recorded samples, final beat alignment, volume gate and grading rules. Pitchy uses the McLeod Pitch Method; the trial rejects low-clarity frames. Neither detector is ground truth. The timeline and the one saved log entry still use YIN. Pitchy runs only when requested, on-device, from a bundled copy of [Pitchy](https://github.com/ianprime0509/pitchy) and FFT.js (licenses in `site/vendor/`).
 
 After **Done & review**, the take timeline shows the recorded input level and detected pitches from start to stop. Play your take to follow the cursor. On graded takes, vertical boundaries mark the first and last analysis frames for each target, including any entry adjustment; the dashed horizontal line marks its pitch. Green circles are within ±25 cents, yellow diamonds are 26–49 cents off and red crosses are at least 50 cents off. Gray points provide pitch context outside scored windows or on unscored beats; gaps indicate no reliable pitch. Song work and warm-ups have no target or grade. Only the numerical beat summaries are saved, not the timeline or recording.
