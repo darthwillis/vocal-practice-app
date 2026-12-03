@@ -131,6 +131,33 @@ test("the log derives interval widths from existing takes without rewriting hist
   await expect(table.getByRole("row",{name:/Perfect fifth up/}).locator(".result-mark")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBe(saved);
 });
+test("the log header stays in place while trends scroll, and outside clicks dismiss the dialog", async ({page}) => {
+  await page.setViewportSize({width:375,height:660});
+  await page.goto("./");
+  await page.evaluate(() => localStorage.setItem("pitchbook.practice.v1",JSON.stringify([
+    {time:1,section:"technique",root:48,notes:[{offset:0,cents:0},{offset:4,cents:10}]}
+  ])));
+  const opener = page.getByRole("button",{name:"Practice log"}), dialog = page.getByRole("dialog");
+  await opener.click();
+  const header = dialog.locator(".log-header"), close = dialog.getByRole("button",{name:"Close",exact:true});
+  const body = dialog.getByRole("region",{name:"Practice trends and recent takes"});
+  const position = await header.boundingBox();
+  await expect(header).toContainText("1 graded take · 2 scored beats");
+  await expect(close).toBeFocused();
+  await body.hover(); await page.mouse.wheel(0,900);
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  expect(await header.boundingBox()).toEqual(position);
+  await expect(close).toBeInViewport();
+  await header.click({position:{x:6,y:6}});
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(3,3);
+  await expect(dialog).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  expect(await body.evaluate(el => el.scrollTop)).toBe(0);
+  await close.click(); await expect(dialog).not.toBeVisible();
+  await opener.click(); await page.keyboard.press("Escape"); await expect(dialog).not.toBeVisible();
+});
 test("review distinguishes a wrong note from its direction and an ungraded rest", async ({page}) => {
   await syntheticInput(page,50); // D3 against the opening C3, D3, E3
   await page.goto("./"); await page.getByRole("tab",{name:"Technique"}).click();

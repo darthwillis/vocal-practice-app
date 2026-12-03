@@ -438,8 +438,23 @@ function finishReview() {
   say(stored ? (graded ? "Take reviewed · results added to your practice log." : "Take ready · audio is available until you change exercises or start again.") : "Feedback is ready, but the practice log could not be saved in this browser.", !stored);
   $("review").querySelector("h3").focus();
 }
-$("open-log").onclick = () => { stopSound(); controls(); renderLog($("log-body")); $("log").showModal(); };
-$("close-log").onclick = () => $("log").close();
+const logDialog = $("log");
+$("open-log").onclick = () => {
+  stopSound(); controls(); logDialog.showModal(); renderLog($("log-body"), $("log-summary"));
+};
+$("close-log").onclick = () => logDialog.close();
+// Older browsers don't implement the native closedby="any" backdrop behavior.
+if (!("closedBy" in logDialog)) {
+  let pressedOutside = false;
+  function onBackdrop(event) {
+    if (event.target !== logDialog) return false;
+    const r = logDialog.getBoundingClientRect();
+    return event.clientX < r.left || event.clientX >= r.right || event.clientY < r.top || event.clientY >= r.bottom;
+  }
+  logDialog.onpointerdown = e => { pressedOutside = onBackdrop(e); };
+  logDialog.onpointercancel = () => { pressedOutside = false; };
+  logDialog.onclick = e => { if (pressedOutside && onBackdrop(e)) logDialog.close(); pressedOutside = false; };
+}
 function leave() {
   const interrupted = phase !== "idle";
   discard(); draw(); if (interrupted) say("Take discarded when the page was interrupted. Start again when ready.");

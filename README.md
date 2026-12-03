@@ -53,6 +53,8 @@ Web Audio processes sound on-device; the static app has no accounts, analytics, 
 
 After review, **Save WAV** downloads only that take to your device, at its original level. Its filename identifies the exercise, root and (for graded takes) tempo so you can troubleshoot one recording without sharing the practice log. There is no automatic export or upload.
 
+In **Practice log**, the title, **Close** button and graded-take summary stay visible while the trends and recent takes scroll below. Click outside the dialog, press Escape, or use **Close** to return to practice.
+
 **Practice log → Interval width** uses consecutive scored notes from existing saved takes. It groups minor thirds (3 semitones), major thirds (4), and perfect fifths (7) by intended direction. It measures the jump itself, not the landing note: two notes equally sharp form an in-tune interval. Counts show narrow, in tune (±25 cents), wide, and reversed jumps. The average excludes reversed jumps and is blank without observations. Missing notes break the pair. The current exercises have direct thirds but no direct fifths; an arpeggio spanning a fifth does not count as a fifth jump.
 
 ### Run or test locally

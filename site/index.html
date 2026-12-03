@@ -47,6 +47,12 @@
     </section>
     <footer><span><span class="dot"></span> Private by design</span> Audio stays on this device. Your practice log stays in this browser. <a href="./piano-credits.txt">Piano credits</a></footer>
   </main>
-  <dialog id="log" aria-labelledby="log-title"><div class="dialog-head"><div><p class="eyebrow">Your voice notebook</p><h2 id="log-title">Practice log</h2></div><button id="close-log" class="outline">Close</button></div><div id="log-body"></div></dialog>
+  <dialog id="log" aria-labelledby="log-title" closedby="any">
+    <header class="log-header">
+      <div class="dialog-head"><div><p class="eyebrow">Your voice notebook</p><h2 id="log-title">Practice log</h2></div><button id="close-log" class="outline" autofocus>Close</button></div>
+      <p class="log-summary" id="log-summary" hidden></p>
+    </header>
+    <div id="log-body" role="region" aria-label="Practice trends and recent takes" tabindex="0"></div>
+  </dialog>
   <noscript>Pitchbook needs JavaScript to play tones and process your microphone on this device.</noscript>
 </body></html>

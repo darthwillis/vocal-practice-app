@@ -66,15 +66,17 @@ function intervalTable(intervals) {
     <div class="tablewrap"><table aria-label="Interval width by size and direction"><thead><tr><th>Jump</th><th class="result-ink tone-low">Narrow</th><th class="result-ink tone-tuned">In tune</th><th class="result-ink tone-high">Wide</th><th class="result-ink tone-miss">Reversed</th><th>Avg ¢</th></tr></thead><tbody>${body}</tbody></table></div>
     <p class="hint">Do–Mi–Sol has two thirds, not a direct fifth. The current exercises contain no direct fifths.</p>`;
 }
-export function renderLog(container) {
+export function renderLog(container, summary) {
   let rows;
   try { rows = read(); }
   catch { container.innerHTML = "<p>The saved log could not be read. Browser storage may be unavailable, or its data may be damaged.</p>"; }
+  summary.hidden = !rows;
+  container.scrollTop = 0;
   if (rows) {
     const { groups, totals, intervals } = summarize(rows);
     const labels = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "First note", "Later notes", "Ascending", "Descending", "Repeated"];
-    container.innerHTML = `<p class="log-summary"><b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats (${totals.different ? mark(`${totals.different} on a different note or octave`,"miss") : "0 on a different note or octave"}) · ${totals.skipped ? mark(`${totals.skipped} unscored`,"neutral") : "0 unscored"}</p>` +
-      (groups.size ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Tuning trends use beats nearest the target note. Different notes and octaves count separately, not as sharp or flat. Opposite errors can average to zero.</p>
+    summary.innerHTML = `<b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats (${totals.different ? mark(`${totals.different} on a different note or octave`,"miss") : "0 on a different note or octave"}) · ${totals.skipped ? mark(`${totals.skipped} unscored`,"neutral") : "0 unscored"}`;
+    container.innerHTML = (groups.size ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Tuning trends use beats nearest the target note. Different notes and octaves count separately, not as sharp or flat. Opposite errors can average to zero.</p>
         <div class="tablewrap"><table aria-label="Pitch landing by group"><thead><tr><th>Group</th><th>Beats</th><th class="result-ink tone-low">Flat</th><th class="result-ink tone-tuned">In tune</th><th class="result-ink tone-high">Sharp</th><th>Avg ¢</th></tr></thead><tbody>${labels.filter(l => groups.has(l)).map(l => {
           const g = groups.get(l);
           return `<tr><th scope="row">${l}</th><td>${g.n}</td>${countCell(g.Flat,"low")}${countCell(g["In tune"],"tuned")}${countCell(g.Sharp,"high")}${averageCell(g.sum,g.n)}</tr>`;
@@ -88,7 +90,7 @@ export function renderLog(container) {
     button.className = "outline danger"; button.textContent = "Clear practice log";
     button.onclick = () => {
       if (!window.confirm("Permanently clear the practice log in this browser?")) return;
-      try { localStorage.removeItem(key); renderLog(container); }
+      try { localStorage.removeItem(key); renderLog(container, summary); }
       catch { button.textContent = "Could not clear browser storage"; }
     };
     container.append(button);
