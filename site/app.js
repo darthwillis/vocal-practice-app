@@ -143,7 +143,7 @@ function draw() {
   if (section === "warm") [title, copy] = warmups[opt().warmup];
   if (section === "song") [title, copy] = ["Song passage", "Pick one passage and a starting key. Sing at your own pace, then replay your phrasing. There’s no score to match here."];
   if (section === "technique") [title, copy] = [techniques[opt().preset][0], seq().includes(null) ? "Count one silent beat wherever you see Rest, then sing the repeated note. The metronome keeps counting." : "Listen to the reference, use the four-beat count-in, then sing one note on each highlighted beat."];
-  if (section === "ear") [title, copy] = [`Phrase ${String(cards[cardPos] + 1).padStart(2, "0")}`, "Hear Do, then imagine all three notes during the count-in. Sing one per beat. No pitch hints until you press Done."];
+  if (section === "ear") [title, copy] = [`Phrase ${String(cards[cardPos] + 1).padStart(2, "0")}`, "Hear Do on count-in beat 1. Imagine the phrase on 2–3–4, then sing one note per beat starting on the next 1."];
   $("exercise-name").textContent = title; $("instruction").textContent = copy;
   $("score").innerHTML = warmRun ? (warmRun.error ? `<p>${warmRun.error}</p>` :
     `<span class="eyebrow">Piano accompaniment · ${name(root())} → ${name(o.endRoot)}${o.route === "one" ? "" : ` → ${name(warmRun.roots.at(-1))}`}</span>
@@ -289,8 +289,9 @@ function paintCue() {
 }
 async function begin() {
   discard(); const gen = generation;
+  const notes = warmRun ? [] : reference(section, opt().mode, seq());
   phase = "reference"; controls(); $("cancel").focus({ preventScroll: true });
-  say(warmRun ? "Preparing the piano." : section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.");
+  say(warmRun ? "Preparing the piano." : notes.length > 1 ? "Listen to the reference phrase." : "Do will sound on count-in beat 1.");
   let stream;
   try {
     ctx = await audio(); if (gen !== generation) return;
@@ -299,8 +300,8 @@ async function begin() {
     if (warmRun && warmRun.duration * ctx.sampleRate > 24000000) throw new Error("This route is too long to record at this device’s sample rate. Shorten it or use Play warm-up without recording.");
     await prepareSound(sound()); if (gen !== generation) return;
     let timing;
-    if (!warmRun) {
-      timing = playReference(undefined, true);
+    if (notes.length > 1) {
+      timing = playReference(notes, true);
       while (gen === generation && heardTime() < timing.end) {
         if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
         await new Promise(resolve => setTimeout(resolve, 40));
@@ -315,6 +316,7 @@ async function begin() {
     const beat = 60 / opt().bpm, offsets = seq();
     const count = timing ? Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime())) : ctx.currentTime + .12;
     const start = count + beat * 4;
+    if (notes.length === 1) tones(root(), notes, beat, count, sound());
     if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
     if (warmRun) {
       if (clickEnabled) metronome(count, beat, 4);
@@ -333,7 +335,7 @@ async function begin() {
         say("Recording stopped. Press Done to review your take."); $("done").focus({ preventScroll: true });
       }
     }, e => { if (gen === generation) fail(e); });
-    if (warmRun) cueFrame = requestAnimationFrame(paintCue);
+    if (!timing) cueFrame = requestAnimationFrame(paintCue);
   } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
 }
 $("begin").onclick = begin;

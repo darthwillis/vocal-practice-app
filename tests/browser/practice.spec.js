@@ -7,6 +7,12 @@ async function syntheticInput(page, midi = 52, gainValue = .2) {
     window.references = [];
     window.noteStarts = [];
     window.clickTimes = [];
+    window.AudioWorkletNode = class extends AudioWorkletNode {
+      constructor(context,name,options) {
+        super(context,name,options);
+        if (name === "take-capture") window.captureStart = options.processorOptions.startFrame / context.sampleRate;
+      }
+    };
     const sourceStart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (this.buffer?.duration <= .03) window.clickTimes.push(args[0]);
@@ -57,6 +63,7 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131]);
   expect(await page.evaluate(() => window.clickTimes)).toEqual([]);
+  expect(await page.evaluate(() => window.captureStart - window.noteStarts[0])).toBeCloseTo(4 * .5,4);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.locator("#review")).toContainText("3 in tune of 3 scored beats");
@@ -151,6 +158,7 @@ test("optional count-in and singing clicks, low-gain octave feedback, and opt-in
   await expect(page.locator("#stage-status")).toContainText("Recording stopped", {timeout:14000});
   const times = await page.evaluate(() => window.clickTimes);
   expect(times).toHaveLength(4 + 3);
+  expect(await page.evaluate(() => window.noteStarts)).toEqual([times[0]]);
   times.slice(1).forEach((t,i) => expect(t - times[i]).toBeCloseTo(.5,6));
   expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131]);
   await expect(page.locator("#review")).toBeHidden();
