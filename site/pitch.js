@@ -91,6 +91,7 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
   const typical = levels[Math.floor(levels.length * .8)] ?? 0;
   const gate = Math.max(.00008, Math.min(.005, typical * .03));
   function readBeat(offset, index, shift, windows) {
+    if (offset === null) return { offset, cents: null };
     const estimates = [];
     const points = [];
     let available = 0, audible = 0;
@@ -149,6 +150,10 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
     const f = rms(frame) >= gate ? pitch(frame, reducedRate) : null;
     points.push({ time, midi: f === null ? null : 69 + 12 * Math.log2(f / 440), cents: null });
   }
-  return { notes, entrySeconds, timeline: { duration, envelope, windows, points: points.sort((a,b) => a.time - b.time), graded: offsets.length > 0 } };
+  const rests = offsets.flatMap((o, i) => {
+    const start = entrySeconds + i * beatSeconds;
+    return o === null && start < duration ? [{index: i, start, end: Math.min(duration, start + beatSeconds)}] : [];
+  });
+  return { notes, entrySeconds, timeline: { duration, envelope, windows, rests, points: points.sort((a,b) => a.time - b.time), graded: offsets.length > 0 } };
 }
 export const grade = (...args) => gradeTake(...args).notes;

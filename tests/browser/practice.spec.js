@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test";
 async function syntheticInput(page, midi = 52, gainValue = .2) {
   await page.addInitScript(({midi, gainValue}) => {
     window.references = [];
+    window.noteStarts = [];
     window.clickTimes = [];
     const sourceStart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
@@ -12,12 +13,13 @@ async function syntheticInput(page, midi = 52, gainValue = .2) {
       if (args.length === 2 && Math.abs(this.buffer.duration - 18) < .01) {
         const base = 36 + 3 * args[1];
         window.references.push(440 * 2 ** ((base - 69) / 12) * this.playbackRate.value);
+        window.noteStarts.push(args[0]);
       }
       return sourceStart.apply(this, args);
     };
     const original = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...args) {
-      if (this.type === "triangle") window.references.push(this.frequency.value);
+      if (this.type === "triangle") { window.references.push(this.frequency.value); window.noteStarts.push(args[0]); }
       return original.apply(this, args);
     };
     navigator.mediaDevices.getUserMedia = async () => {
@@ -110,7 +112,8 @@ test("mobile navigation, presets, independent timers, and permission-denied reco
   await page.getByRole("tab",{name:"Technique"}).click();
   await expect(page.getByRole("timer")).toHaveText("00:00");
   await page.getByLabel("Pattern").selectOption("4");
-  await expect(page.locator("[data-slot]")).toHaveCount(30);
+  await expect(page.locator("[data-slot]")).toHaveCount(33);
+  await expect(page.locator(".chips .rest")).toHaveCount(3);
   await page.getByLabel("Reference",{exact:true}).selectOption("root");
   await page.getByLabel("Reference sound").selectOption("tone");
   await page.getByRole("button",{name:"Play Do"}).click();
@@ -166,6 +169,20 @@ test("Start take plays the phrase before touching the mic; cancel and slow permi
   await page.getByRole("button",{name:"Cancel take"}).click();
   await expect(page.locator("#beat-guide")).toBeHidden();
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+});
+test("combined phrase previews leave exactly one rest beat at each repeated syllable", async ({page}) => {
+  await syntheticInput(page);
+  await page.goto("./"); await page.getByRole("tab",{name:"Technique"}).click();
+  await page.getByLabel("Tempo").selectOption("120");
+  for (const [preset, sound, gaps] of [["4","piano",[9,16,25]],["7","tone",[15]]]) {
+    await page.getByLabel("Pattern").selectOption(preset);
+    await page.getByLabel("Reference sound").selectOption(sound);
+    await page.evaluate(() => { window.noteStarts = []; });
+    await page.getByRole("button",{name:"Play phrase"}).click();
+    await expect.poll(() => page.evaluate(() => window.noteStarts.length)).toBe(30);
+    const times = await page.evaluate(() => window.noteStarts);
+    times.slice(1).forEach((t,i) => expect(t-times[i]).toBeCloseTo(gaps.includes(i+1) ? 1 : .5,6));
+  }
 });
 test("song take can finish early and replay without receiving a grade or writing history", async ({page}) => {
   await syntheticInput(page,60);

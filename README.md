@@ -13,6 +13,8 @@ All four sections start on **C3**. The default reference plays local recordings 
 | Ear training & sight singing | Read 27 Do/Re/Mi triples in chart order or a shuffled deck, as solfège or on a treble staff. **Only Do** sounds before you sing, whichever note starts the phrase. |
 | Song work | Practice a passage in free time. Record and replay up to two minutes without pretending to grade an unknown melody. |
 
+In **Major & minor sequence** and **Thirds round trip**, consecutive identical syllables at pattern joins are separated by one beat of rest. Sing both notes (for example, **Do · Rest · Do**). The reference leaves that beat silent, the metronome keeps counting, and the rest does not affect your score or practice log.
+
 Each section has a separately controlled stopwatch; changing sections pauses it. For graded practice, press **Start take**, allow microphone access, hear the reference, wait for the four-beat visual count-in, and sing one note per highlighted beat. Press **Done & review** to see each note's pitch and signed difference in cents. Compare the correct phrase with your take. The microphone stops automatically one beat after the phrase; feedback still waits for Done.
 
 **Start take** plays the same reference as the preview before opening the microphone, so device setup cannot interrupt the phrase. The full count-in starts once the mic is ready. Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.

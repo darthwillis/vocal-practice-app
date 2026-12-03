@@ -7,8 +7,8 @@ const V = [12, 9, 11, 7, 9, 5, 7, 4, 5, 2, 4, 0, 2, -1, 0];
 
 export const techniques = [
   ["Major five-note scale", A], ["Major arpeggio", B], ["Minor five-note scale", C],
-  ["Minor arpeggio", D], ["Major & minor sequence", [...A, ...B, -1, -3, ...C, ...D]],
-  ["Ascending thirds", U], ["Descending thirds", V], ["Thirds round trip", [...U, ...V]]
+  ["Minor arpeggio", D], ["Major & minor sequence", [...A, null, ...B, -1, -3, null, ...C, null, ...D]],
+  ["Ascending thirds", U], ["Descending thirds", V], ["Thirds round trip", [...U, null, ...V]]
 ];
 export const chart = "ddd ddr drd drr drm dmr ddm dmd dmm mmm mmd mdm mdd mrd mdr mmr mrm mrr rrr rrd rdr rdd rdm rmd rrm rmr rmm".split(" ");
 export const earNotes = index => [...chart[index]].map(d => ({ d: 0, r: 2, m: 4 })[d]);

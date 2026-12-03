@@ -120,11 +120,11 @@ function draw() {
   let title, copy;
   if (section === "warm") [title, copy] = warmups[opt().warmup];
   if (section === "song") [title, copy] = ["Song passage", "Pick one passage and a starting key. Sing at your own pace, then replay your phrasing. There’s no score to match here."];
-  if (section === "technique") [title, copy] = [techniques[opt().preset][0], "Listen to the reference, use the four-beat count-in, then sing one note on each highlighted beat."];
+  if (section === "technique") [title, copy] = [techniques[opt().preset][0], seq().includes(null) ? "Count one silent beat wherever you see Rest, then sing the repeated note. The metronome keeps counting." : "Listen to the reference, use the four-beat count-in, then sing one note on each highlighted beat."];
   if (section === "ear") [title, copy] = [`Phrase ${String(cards[cardPos] + 1).padStart(2, "0")}`, "Hear Do, then imagine all three notes during the count-in. Sing one per beat. No pitch hints until you press Done."];
   $("exercise-name").textContent = title; $("instruction").textContent = copy;
   $("score").innerHTML = isGraded() ? (section === "ear" && opt().display === "staff" ? staff(root(), seq()) :
-    `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
+    `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => s === null ? `<li data-slot="${i}" class="rest" title="One beat of rest">Rest</li>` : `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
   $("take-hint").textContent = isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
   settings(); controls(); updateTimer();
@@ -190,7 +190,7 @@ function paintCue() {
   }
   const i = Math.floor((now - start) / beat);
   const text = phase === "sing"
-    ? (isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}` : "Phrase complete · press Done") : fmt((now - start) * 1000))
+    ? (isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}${offsets[i] === null ? " · Rest" : ""}` : "Phrase complete · press Done") : fmt((now - start) * 1000))
     : now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${Math.round((start - count) / beat)}`;
   if ($("live-beat").textContent !== text) {
     $("live-beat").textContent = text;
@@ -254,6 +254,7 @@ $("done").onclick = () => {
   else if (phase === "sing") { phase = "finishing"; clearCue(); stopSound(); controls(); say("Preparing your take…"); recording.finish(); }
 };
 function feedbackRow({ offset, cents, reason }, i, root) {
+  if (offset === null) return `<tr><td>${i + 1}</td><td>Rest</td><td>—</td><td colspan="2">Not graded</td></tr>`;
   const target = root + offset, status = verdict(cents), delta = semitonesAway(cents);
   const unit = delta % 12 === 0 ? "octave" : "semitone";
   const distance = Math.abs(unit === "octave" ? delta / 12 : delta);
@@ -272,13 +273,13 @@ function finishReview() {
   let feedback = "<p>Listen back for the detail you worked on. This free-time take isn’t pitch graded.</p>", stored = true;
   if (graded) {
     const { notes: results, entrySeconds } = analysis;
-    const measured = results.filter(r => r.cents !== null);
-    feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${results.length - measured.length} unscored</p>
+    const targets = results.filter(r => r.offset !== null), measured = targets.filter(r => r.cents !== null);
+    feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${targets.length - measured.length} unscored</p>
       ${entrySeconds ? `<p class="hint">Timing adjustment: the first clear voice arrived about ${Math.round(entrySeconds * 1000)} ms after the cue. Pitch windows use that entry and keep the original tempo.</p>` : ""}
       <div class="tablewrap"><table aria-label="Pitch feedback by beat"><thead><tr><th>Beat</th><th>Target</th><th>Detected</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${results.map((r, i) => feedbackRow(r, i, s.root)).join("")}</tbody></table></div>
       ${measured.some(r => verdict(r.cents) === "Different octave") ? '<p>If the detected notes are consistently an octave away, change <b>Octave</b> in Setup and play Do in your comfortable register.</p>' : ""}
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
-    try { save(section, s.root, results); } catch { stored = false; }
+    try { save(section, s.root, targets); } catch { stored = false; }
   }
   $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
   $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");

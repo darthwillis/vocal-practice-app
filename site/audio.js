@@ -46,6 +46,7 @@ export function heardTime() {
 }
 export function tones(root, offsets, beat, when, sound) {
   for (let i = 0; i < offsets.length; i++) {
+    if (offsets[i] === null) continue;
     const start = when + i * beat, end = start + beat * 0.84;
     if (sound === "piano") {
       // Nine two-second strikes, C2 through C6 in six-semitone steps.

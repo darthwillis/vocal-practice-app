@@ -3,7 +3,7 @@ import { tolerance } from "./pitch.js";
 
 const left = 44, right = 18;
 const round = v => Number(v.toFixed(2));
-export function timelineMarkup({ duration, envelope, points, windows, graded }, visualCueSeconds) {
+export function timelineMarkup({ duration, envelope, points, windows, rests, graded }, visualCueSeconds) {
   const width = Math.max(410, 65 * windows.length + left + right);
   const x = t => round(left + t / duration * (width - left - right));
   const pitches = [...points.filter(p => p.midi !== null).map(p => p.midi), ...windows.map(w => w.target)];
@@ -40,7 +40,7 @@ export function timelineMarkup({ duration, envelope, points, windows, graded }, 
     return `${x(duration*(i+.5)/num)},${round(bottom - (db+72)*.43)}`;
   }).join(" ");
   const chart = `<svg class="take-plot" viewBox="0 0 ${width} 231" style="min-width:${Math.max(300, windows.length*55)}px" role="img" aria-label="Recorded pitch and input level from zero to ${duration.toFixed(2)} seconds${graded ? ', with target notes and scoring windows' : ', without pitch grades'}">
-    ${grid}${targets}${marks}
+    ${grid}${targets}${rests.map(r => `<text x="${x((r.start+r.end)/2)}" y="15" text-anchor="middle">${r.index+1}·Rest</text>`).join("")}${marks}
     <text x="5" y="167">Input level · RMS (−72 to 0 dBFS)</text>
     <polygon points="${left},${bottom} ${level} ${width-right},${bottom}" fill="#769488"/>
     ${markers}

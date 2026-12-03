@@ -11,7 +11,7 @@ test("the eight teaching patterns preserve every beat, including repeated joins"
   const c = "-3,-1,0,2,4,2,0,-1,-3", d = "-3,0,4,0,-3";
   const up = "0,4,2,5,4,7,5,9,7,11,9,12,14,11,12";
   const down = "12,9,11,7,9,5,7,4,5,2,4,0,2,-1,0";
-  assert.deepEqual(techniques.map(t => t[1].join(",")), [a,b,c,d,`${a},${b},-1,-3,${c},${d}`,up,down,`${up},${down}`]);
+  assert.deepEqual(techniques.map(t => t[1].map(n => n === null ? "rest" : n).join(",")), [a,b,c,d,`${a},rest,${b},-1,-3,rest,${c},rest,${d}`,up,down,`${up},rest,${down}`]);
 });
 test("the needle lands at alternating ends on the beat and keeps time across the count-in", () => {
   assert.deepEqual(metronomeFrame(-.1), { count:0, position:0 });
@@ -120,4 +120,11 @@ test("review distinguishes in-tune, slightly off and wrong-note observations", (
   assert.match(svg,/fill="#edb626" stroke=/);
   assert.match(svg,/stroke="#ac3934" stroke-width=/);
   assert.ok(timeline.envelope.every(n => n > 0));
+});
+test("a rest consumes a full beat but has no pitch target, even with sound in that beat", () => {
+  const {notes, timeline} = gradeTake(sing(48000,.5,[48,60,48]),48000,.5,48,[0,null,0],true);
+  assert.deepEqual(notes.map(n => n.cents),[0,null,0]);
+  assert.deepEqual(timeline.windows.map(w => w.index),[0,2]);
+  assert.deepEqual(timeline.rests,[{index:1,start:.5,end:1}]);
+  assert.match(timelineMarkup(timeline),/2·Rest/);
 });
