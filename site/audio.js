@@ -1,6 +1,18 @@
 import { hz } from "./music.js";
 
-let ctx, loaded, sources = new Set();
+let ctx, loaded, piano, loadingPiano, sources = new Set();
+export async function prepareSound(sound) {
+  if (sound !== "piano" || piano) return;
+  loadingPiano ??= (async () => {
+    const response = await fetch(new URL("./grand-piano.wav", import.meta.url));
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    piano = await ctx.decodeAudioData(await response.arrayBuffer());
+  })().catch(cause => {
+    loadingPiano = null;
+    throw new Error("The grand piano could not load. Retry or select Simple tone in Setup.", { cause });
+  });
+  await loadingPiano;
+}
 export async function audio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error("This browser does not support Web Audio. Try a current Safari, Chrome, Edge or Firefox.");
@@ -32,9 +44,21 @@ export function heardTime() {
   }
   return ctx.currentTime - (ctx.outputLatency || 0);
 }
-export function tones(root, offsets, beat, when) {
+export function tones(root, offsets, beat, when, sound) {
   for (let i = 0; i < offsets.length; i++) {
     const start = when + i * beat, end = start + beat * 0.84;
+    if (sound === "piano") {
+      // Nine two-second strikes, C2 through C6 in six-semitone steps.
+      const midi = root + offsets[i], index = Math.max(0, Math.min(8, Math.round((midi - 36) / 6)));
+      const source = ctx.createBufferSource(), gain = ctx.createGain();
+      source.buffer = piano; source.playbackRate.value = 2 ** ((midi - (36 + 6 * index)) / 12);
+      gain.gain.setValueAtTime(.48, start);
+      gain.gain.setValueAtTime(.48, end - .05);
+      gain.gain.linearRampToValueAtTime(0, end);
+      source.connect(gain).connect(ctx.destination); track(source, gain);
+      source.start(start, 2 * index); source.stop(end);
+      continue;
+    }
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = "triangle"; osc.frequency.value = hz(root + offsets[i]);
     gain.gain.setValueAtTime(0, start);

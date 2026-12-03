@@ -4,6 +4,7 @@ import { techniques, chart, deck, hz, earNotes, reference } from "../site/music.
 import { grade, gradeTake, verdict } from "../site/pitch.js";
 import { summarize } from "../site/log.js";
 import { staff } from "../site/staff.js";
+import { timelineMarkup } from "../site/timeline.js";
 
 test("the eight teaching patterns preserve every beat, including repeated joins", () => {
   const a = "0,2,4,5,7,5,4,2,0", b = "0,4,7,4,0";
@@ -94,4 +95,19 @@ test("a late voiced entrance sets one grid offset; skipped beats and wrong pitch
   assert.deepEqual(omitted.notes.map(n => verdict(n.cents)), ["Unscored","In tune","In tune","In tune"]);
   const shortFirst = sing(rate,beat,[48,50,52,48]); shortFirst.fill(0,0,Math.round(delay * rate));
   assert.equal(gradeTake(shortFirst,rate,beat,48,scale).entrySeconds,0);
+  const {timeline, notes} = gradeTake(delayed,rate,beat,48,scale,true);
+  assert.deepEqual(take.notes,notes);
+  assert.ok(Math.abs(timeline.windows[0].start - (take.entrySeconds + .18 * beat - .03)) < .001);
+  assert.ok(Math.abs(timeline.windows[0].end - (take.entrySeconds + .82 * beat + .03)) < .001);
+  assert.equal(timeline.duration,delayed.length / rate);
+  assert.ok(timeline.points.filter(p => p.time < delay - .05).every(p => p.midi === null));
+  assert.ok(timeline.windows[2].points.every(p => p.midi === null));
+});
+test("review distinguishes in-tune, slightly off and wrong-note observations", () => {
+  const {timeline} = gradeTake(sing(48000,.5,[48,48.36,49]),48000,.5,48,[0,0,0],true);
+  const svg = timelineMarkup(timeline);
+  assert.match(svg,/circle [^>]+fill="#237248"/);
+  assert.match(svg,/fill="#edb626" stroke=/);
+  assert.match(svg,/stroke="#ac3934" stroke-width=/);
+  assert.ok(timeline.envelope.every(n => n > 0));
 });

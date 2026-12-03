@@ -74,7 +74,7 @@ function entryDelay(reduced, rate, beat, typical, gate) {
   return null;
 }
 
-export function gradeTake(samples, rate, beatSeconds, root, offsets) {
+export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false) {
   const step = Math.max(1, Math.floor(rate / 12000)), reducedRate = rate / step;
   const reduced = new Float32Array(Math.floor(samples.length / step));
   for (let i = 0; i < reduced.length; i++) {
@@ -90,8 +90,9 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets) {
   levels.sort((a, b) => a - b);
   const typical = levels[Math.floor(levels.length * .8)] ?? 0;
   const gate = Math.max(.00008, Math.min(.005, typical * .03));
-  function readBeat(offset, index, shift) {
+  function readBeat(offset, index, shift, windows) {
     const estimates = [];
+    const points = [];
     let available = 0, audible = 0;
     for (let j = 0; j < 9; j++) {
       const center = ((index + 0.18 + j * 0.08) * beatSeconds + shift) * reducedRate;
@@ -99,11 +100,16 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets) {
       if (start < 0 || start + windowSize > reduced.length) continue;
       available++;
       const frame = reduced.subarray(start, start + windowSize);
-      if (rms(frame) < gate) continue;
-      audible++;
-      const f = pitch(frame, reducedRate);
+      const loud = rms(frame) >= gate;
+      if (loud) audible++;
+      const f = loud ? pitch(frame, reducedRate) : null;
       if (f !== null) estimates.push(1200 * Math.log2(f / hz(root + offset)));
+      if (windows) points.push({ time: (start + windowSize / 2) / reducedRate, midi: f === null ? null : 69 + 12 * Math.log2(f / 440) });
     }
+    if (windows && points.length) windows.push({
+      index, target: root + offset, start: points[0].time - windowSize / (2 * reducedRate),
+      end: points.at(-1).time + windowSize / (2 * reducedRate), points
+    });
     if (estimates.length < 5) return { offset, cents: null, reason: available < 5 ? "Beat not fully recorded" : audible < 5 ? "Very little sound on this beat" : "Sound present, no clear pitch" };
     const center = median(estimates);
     if (estimates.filter(c => Math.abs(c - center) <= 55).length < Math.max(5, Math.ceil(estimates.length * 0.72))) {
@@ -111,18 +117,38 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets) {
     }
     return { offset, cents: Math.round(center) || 0 };
   }
-  const fixed = offsets.map((o, i) => readBeat(o, i, 0));
-  if (fixed[0]?.cents == null) {
+  let windows = includeTimeline ? [] : null;
+  let notes = offsets.map((o, i) => readBeat(o, i, 0, windows)), entrySeconds = 0;
+  if (notes.length && notes[0].cents === null) {
     const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate);
     if (entry) {
-      const aligned = offsets.map((o, i) => readBeat(o, i, entry.seconds));
+      const shiftedWindows = includeTimeline ? [] : null;
+      const aligned = offsets.map((o, i) => readBeat(o, i, entry.seconds, shiftedWindows));
       const onsetCents = 1200 * Math.log2(entry.hz / hz(root + offsets[0]));
       // The shifted first slot must contain the entry we heard, not its neighbor.
       if (aligned[0].cents !== null && Math.abs(aligned[0].cents - onsetCents) <= 75 &&
-          aligned.filter(n => n.cents !== null).length >= fixed.filter(n => n.cents !== null).length)
-        return { notes: aligned, entrySeconds: entry.seconds };
+          aligned.filter(n => n.cents !== null).length >= notes.filter(n => n.cents !== null).length) {
+        notes = aligned; entrySeconds = entry.seconds; windows = shiftedWindows;
+      }
     }
   }
-  return { notes: fixed, entrySeconds: 0 };
+  if (!includeTimeline) return { notes, entrySeconds };
+  const duration = samples.length / rate;
+  const bins = Math.min(samples.length, 700);
+  const envelope = Array.from({ length: bins }, (_, i) => {
+    const a = Math.floor(i * samples.length / bins), b = Math.floor((i + 1) * samples.length / bins);
+    return rms(samples.subarray(a, b));
+  });
+  const points = windows.flatMap(w => w.points.map(p => ({ ...p, cents: p.midi === null || notes[w.index].cents === null ? null : Math.round(100 * (p.midi - w.target)) })));
+  // Outside the scorer's windows, sample for context only. Bound the work on a two-minute song.
+  const hop = Math.max(windowSize, Math.ceil(reduced.length / 500));
+  for (let a = 0; a + windowSize <= reduced.length; a += hop) {
+    const time = (a + windowSize / 2) / reducedRate;
+    if (windows.some(w => time >= w.start && time <= w.end)) continue;
+    const frame = reduced.subarray(a, a + windowSize);
+    const f = rms(frame) >= gate ? pitch(frame, reducedRate) : null;
+    points.push({ time, midi: f === null ? null : 69 + 12 * Math.log2(f / 440), cents: null });
+  }
+  return { notes, entrySeconds, timeline: { duration, envelope, windows, points: points.sort((a,b) => a.time - b.time), graded: offsets.length > 0 } };
 }
 export const grade = (...args) => gradeTake(...args).notes;

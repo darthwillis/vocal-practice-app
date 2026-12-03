@@ -1,9 +1,10 @@
 import { techniques, chart, earNotes, keys, degree, name, reference, deck } from "./music.js";
-import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime } from "./audio.js";
+import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
 import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
 import { staff } from "./staff.js";
 import { wav } from "./wav.js";
+import { timelineMarkup, movePlayhead } from "./timeline.js";
 
 const $ = id => document.getElementById(id);
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -16,12 +17,13 @@ const warmups = [
   ["Gentle humming", "Hum the reference softly, then explore a small, comfortable range. Listen back for ease and evenness."],
   ["Open warm-up", "Use the reference as a starting point for your own warm-up. Leave the microphone off or record a short listen-back."]
 ];
-const options = Object.fromEntries(sections.map(([id]) => [id, { key: 0, octave: 4, bpm: 80, preset: 0, warmup: 0, mode: "phrase", order: "chart", display: "solfege" }]));
+const options = Object.fromEntries(sections.map(([id]) => [id, { key: 0, octave: 3, bpm: 80, preset: 0, warmup: 0, mode: "phrase", order: "chart", display: "solfege" }]));
 const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, since: null }]));
 let section = "warm", cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let phase = "idle", ctx;
 let clickEnabled = false;
+let referenceSound = "piano";
 const opt = () => options[section];
 const root = () => (opt().octave + 1) * 12 + opt().key;
 const isGraded = () => ["technique", "ear"].includes(section);
@@ -32,6 +34,7 @@ const indexed = values => values.map((v, i) => [i, v]);
 function say(text, error = false) { $("stage-status").textContent = text; $("stage-status").classList.toggle("error", error); }
 function stopSound() {
   stopPlayback(); playing = null; playbackEnd = 0;
+  movePlayhead(null);
 }
 function discard() {
   generation++;
@@ -78,6 +81,7 @@ function settings() {
       `<div class="pager"><button class="small" id="back" aria-label="Previous phrase">←</button><span>${cardPos + 1} of 27</span><button class="small" id="next" aria-label="Next phrase">→</button></div>`;
   }
   html += `<div class="field-pair">${select("key", "Root / Do", indexed(keys), o.key)}${select("octave", "Octave", [2,3,4].map(v => [v,v]), o.octave)}</div>`;
+  html += select("instrument", "Reference sound", [["piano", "Grand piano"], ["tone", "Simple tone"]], referenceSound);
   if (isGraded()) html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
   if (section === "technique") html += select("mode", "Reference", [["phrase", "Full phrase"], ["root", "Do only"]], o.mode);
   if (isGraded()) html += `<label class="click-option"><input id="click-track" type="checkbox"${clickEnabled ? " checked" : ""}>Audible metronome</label>`;
@@ -95,6 +99,7 @@ function changeSetting(id, value) {
 }
 $("settings").onchange = e => {
   if (e.target.id === "click-track") clickEnabled = e.target.checked;
+  else if (e.target.id === "instrument") { generation++; stopSound(); referenceSound = e.target.value; controls(); }
   else if (e.target.matches("select")) changeSetting(e.target.id, e.target.value);
 };
 $("settings").onclick = e => {
@@ -133,7 +138,7 @@ function controls() {
   if ($("listen")) $("listen").textContent = playing === "listen" ? "Stop my take" : "Play my take";
 }
 function playReference() {
-  return tones(root(), reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + .045);
+  return tones(root(), reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + .045, referenceSound);
 }
 async function play(which) {
   const same = playing === which;
@@ -141,10 +146,12 @@ async function play(which) {
   if (same) return;
   try {
     ctx = await audio(); if (gen !== generation) return;
+    if (which !== "listen") await prepareSound(referenceSound);
+    if (gen !== generation) return;
     playing = which;
-    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : which === "preview" ? playReference() : tones(root(), seq(), 60 / opt().bpm, ctx.currentTime + .045);
+    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : which === "preview" ? playReference() : tones(root(), seq(), 60 / opt().bpm, ctx.currentTime + .045, referenceSound);
     controls();
-  } catch (e) { stopSound(); controls(); say(e.message || "Playback failed.", true); }
+  } catch (e) { if (gen === generation) { stopSound(); controls(); say(e.message || "Playback failed.", true); } }
 }
 $("preview").onclick = () => play("preview");
 function fail(e) {
@@ -156,7 +163,11 @@ function highlight(index) {
 }
 function tick() {
   updateTimer();
-  if (playing && ctx.currentTime >= playbackEnd) { stopSound(); controls(); }
+  if (playing === "listen") {
+    const duration = lastTake.samples.length / lastTake.rate;
+    movePlayhead((heardTime() - playbackEnd + duration) / duration);
+  }
+  if (playing && heardTime() >= playbackEnd) { stopSound(); controls(); }
   if (!session || phase === "ready" || phase === "finishing") return;
   const { count, start, beat, offsets } = session, now = heardTime();
   const next = now < start ? "count" : "sing";
@@ -180,6 +191,7 @@ async function begin() {
     ctx = await audio(); if (gen !== generation) return;
     // Opening the microphone can switch the device's audio route. Finish the
     // reference in playback-only mode, just like Play phrase, before that switch.
+    await prepareSound(referenceSound); if (gen !== generation) return;
     const referenceEnd = playReference();
     while (gen === generation && heardTime() < referenceEnd) {
       if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
@@ -228,9 +240,10 @@ function finishReview() {
   const { samples, rate } = lastTake;
   if (!samples.length) { say("No audio was captured. Please try again.", true); return; }
   const graded = isGraded();
+  const analysis = gradeTake(samples, rate, s.beat, s.root, s.offsets, true);
   let feedback = "<p>Listen back for the detail you worked on. This free-time take isn’t pitch graded.</p>", stored = true;
   if (graded) {
-    const { notes: results, entrySeconds } = gradeTake(samples, rate, s.beat, s.root, s.offsets);
+    const { notes: results, entrySeconds } = analysis;
     const measured = results.filter(r => r.cents !== null);
     feedback = `<p><b>${measured.filter(r => verdict(r.cents) === "In tune").length} in tune</b> of ${measured.length} scored beats · ${results.length - measured.length} unscored</p>
       ${entrySeconds ? `<p class="hint">Timing adjustment: the first clear voice arrived about ${Math.round(entrySeconds * 1000)} ms after the cue. Pitch windows use that entry and keep the original tempo.</p>` : ""}
@@ -239,7 +252,7 @@ function finishReview() {
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
     try { save(section, s.root, results); } catch { stored = false; }
   }
-  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${feedback}`;
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${timelineMarkup(analysis.timeline)}${feedback}`;
   $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");
   $("save-wav").onclick = () => {
     const url = URL.createObjectURL(wav(samples, rate));

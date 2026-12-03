@@ -1,0 +1,12 @@
+Salamander Grand Piano (Yamaha C5) by Alexander Holm.
+Retuned version by Markus Fiedler, credited in the upstream README.
+Licensed under Creative Commons Attribution 3.0 Unported:
+https://creativecommons.org/licenses/by/3.0/
+
+Source samples and original credits:
+https://github.com/Tonejs/audio/tree/efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander
+
+Pitchbook's grand-piano.wav adapts nine MP3 recordings (C2, Fs2, C3,
+Fs3, C4, Fs4, C5, Fs5, C6). Each was converted to 24 kHz mono PCM,
+trimmed at the attack, level-matched and shortened to two seconds.
+The notes are concatenated for local playback and transposed as needed.

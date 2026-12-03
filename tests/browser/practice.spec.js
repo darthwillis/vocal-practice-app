@@ -2,13 +2,17 @@ import { test, expect } from "@playwright/test";
 
 // Inject a deterministic synthetic microphone, leaving the app's real Web Audio capture,
 // timing, AudioWorklet, playback, analyser and persistence path intact.
-async function syntheticInput(page, midi = 64, gainValue = .2) {
+async function syntheticInput(page, midi = 52, gainValue = .2) {
   await page.addInitScript(({midi, gainValue}) => {
     window.references = [];
     window.clickTimes = [];
     const sourceStart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (this.buffer?.duration <= .03) window.clickTimes.push(args[0]);
+      if (this.buffer?.duration === 18 && args.length === 2) {
+        const base = 36 + 3 * args[1];
+        window.references.push(440 * 2 ** ((base - 69) / 12) * this.playbackRate.value);
+      }
       return sourceStart.apply(this, args);
     };
     const original = OscillatorNode.prototype.start;
@@ -42,15 +46,17 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(page.locator("#stage-status")).toContainText("Recording stopped", {timeout:14000});
   await expect(page.locator("#review")).toBeHidden();
   await expect(page.getByRole("table")).toHaveCount(0);
-  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([262]);
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131]);
   expect(await page.evaluate(() => window.clickTimes)).toEqual([]);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.locator("#review")).toContainText("3 in tune of 3 scored beats");
+  await expect(page.locator(".score-window")).toHaveCount(3);
   await page.getByRole("button",{name:"Play correct phrase"}).click();
-  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([262,330,330,330]);
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131,165,165,165]);
   await page.getByRole("button",{name:"Play my take"}).click();
   await expect(page.locator("#listen")).toHaveText("Stop my take");
+  await expect(page.locator("#take-cursor")).toHaveAttribute("visibility","visible");
   const rows = await page.evaluate(() => JSON.parse(localStorage.getItem("pitchbook.practice.v1")));
   expect(Object.keys(rows[0]).sort()).toEqual(["notes","root","section","time"]);
   await page.reload();
@@ -59,7 +65,7 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   expect(writes).toEqual([]); expect(errors).toEqual([]);
 });
 test("optional count-in and singing clicks, low-gain octave feedback, and opt-in WAV export", async ({page}) => {
-  await syntheticInput(page,48,.001);
+  await syntheticInput(page,36,.001);
   await page.goto("./"); await page.getByRole("tab",{name:"Ear training"}).click();
   await page.getByLabel("Tempo").selectOption("120");
   await page.getByLabel("Audible metronome").check();
@@ -68,14 +74,14 @@ test("optional count-in and singing clicks, low-gain octave feedback, and opt-in
   const times = await page.evaluate(() => window.clickTimes);
   expect(times).toHaveLength(4 + 3);
   times.slice(1).forEach((t,i) => expect(t - times[i]).toBeCloseTo(.5,6));
-  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([262]);
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131]);
   await expect(page.locator("#review")).toBeHidden();
   await page.getByRole("button",{name:"Done & review"}).click();
-  await expect(page.getByRole("row",{name:/C4 C3 Different octave 1 octave lower/})).toHaveCount(3);
+  await expect(page.getByRole("row",{name:/C3 C2 Different octave 1 octave lower/})).toHaveCount(3);
   const download = page.waitForEvent("download");
   await page.getByRole("button",{name:"Save WAV"}).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe("pitchbook-ear-ddd-C4-120bpm.wav");
+  expect(file.suggestedFilename()).toBe("pitchbook-ear-ddd-C3-120bpm.wav");
   const chunks = [];
   for await (const part of await file.createReadStream()) chunks.push(part);
   const bytes = Buffer.concat(chunks);
@@ -96,6 +102,7 @@ test("mobile navigation, presets, independent timers, and permission-denied reco
   await page.getByLabel("Pattern").selectOption("4");
   await expect(page.locator("[data-slot]")).toHaveCount(30);
   await page.getByLabel("Reference",{exact:true}).selectOption("root");
+  await page.getByLabel("Reference sound").selectOption("tone");
   await page.getByRole("button",{name:"Play Do"}).click();
   await expect(page.locator("#preview")).toHaveText("Stop playback");
   await page.getByRole("button",{name:"Start take"}).click();
@@ -152,6 +159,7 @@ test("song take can finish early and replay without receiving a grade or writing
   await expect(page.locator("#live-beat")).toHaveText("00:01",{timeout:9000});
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.getByRole("button",{name:"Play my take"})).toBeVisible();
+  await expect(page.getByRole("img",{name:/without pitch grades/})).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBeNull();
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");

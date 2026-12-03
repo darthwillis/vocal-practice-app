@@ -4,6 +4,8 @@
 
 Pitchbook is a small, browser-based voice notebook. Pick a comfortable Do and octave, listen, then sing **without a live tuner**. Open the same link on a phone, tablet or computer; no sign-in is needed.
 
+All four sections start on **C3**. The default reference plays local recordings of a Yamaha C5 grand piano from [Alexander Holm’s Salamander Grand Piano](site/piano-credits.txt). Select **Simple tone** in Setup if you prefer the original sound.
+
 | Section | Practice |
 | --- | --- |
 | Warm-up | Use lip trills, humming or an open warm-up. Play Do or record a private listen-back; nothing is graded. |
@@ -16,6 +18,8 @@ Each section has a separately controlled stopwatch; changing sections pauses it.
 **Start take** plays the same reference as the preview before opening the microphone, so device setup cannot interrupt the phrase. The full count-in starts once the mic is ready. Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.
 
 ### Reading feedback
+
+After **Done & review**, the take timeline shows the recorded input level and detected pitches from start to stop. Play your take to follow the cursor. On graded takes, vertical boundaries mark the first and last analysis frames for each target, including any entry adjustment; the dashed horizontal line marks its pitch. Green circles are within ±25 cents, yellow diamonds are 26–49 cents off and red crosses are at least 50 cents off. Gray points provide pitch context outside scored windows or on unscored beats; gaps indicate no reliable pitch. Song work and warm-ups have no target or grade. Only the numerical beat summaries are saved, not the timeline or recording.
 
 100 cents is one semitone; within ±25 cents counts as in tune. The estimator looks for a stable, periodic pitch in several windows in the middle of each scheduled beat. Silence, weak input and inconsistent pitch can be **unscored** rather than counted as mistakes. Missing a beat doesn't shift the rest of the phrase. Beat slots can measure pitch across repeated notes but cannot tell a held note from two separately articulated ones. The app expects one voice, not accompaniment, and does not transcribe freely timed singing. Use headphones and a quiet room; Bluetooth latency, microphone processing, vibrato and other pitched sound can affect the result.
 
