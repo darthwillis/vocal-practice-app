@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import pkg from "@tonejs/midi";
-import {readMidi, chooseTrack, initialTrack, songPhrase} from "../site/song.js";
+import {readMidi, chooseTrack, initialTrack, songPhrase, songBeatAt} from "../site/song.js";
 import {gradeTake} from "../site/pitch.js";
 import {hz} from "../site/music.js";
 
@@ -39,4 +39,20 @@ test("MIDI scoring uses variable note lengths, ignores rests and preserves real 
   assert.equal(a.notes[1].cents,null);
   assert.ok(Math.abs(a.notes[2].cents-37)<4);
   assert.ok(a.timeline.windows[2].start>=1.28 && a.timeline.windows[2].end<=1.44);
+});
+test("the song beat grid follows within-bar tempo changes, meter, speed and silent beats",async()=>{
+  const m=new pkg.Midi(), q=m.header.ppq;
+  m.header.tempos=[{ticks:0,bpm:120},{ticks:q,bpm:60}];
+  m.header.timeSignatures=[{ticks:0,timeSignature:[3,4]},{ticks:3*q,timeSignature:[6,8]}];
+  m.header.update();
+  const track=m.addTrack(); track.addNote({midi:60,ticks:q,durationTicks:q});
+  track.addNote({midi:62,ticks:5*q,durationTicks:q});
+  const song=await readMidi(m.toArray()), phrase=songPhrase(song,{track:0,from:1,to:2,transpose:0,speed:50});
+  assert.deepEqual(phrase.pulses.map(p=>p.time),[0,1,3,5,6,7,8,9,10]);
+  assert.deepEqual(songBeatAt(phrase,5.5),{pulse:{time:5,bar:2,number:1,count:6},phase:3.5});
+  assert.equal(songBeatAt(phrase,0).pulse.number,1);
+  assert.equal(songBeatAt(phrase,phrase.duration),null);
+  const second=songPhrase(song,{track:0,from:2,to:2,transpose:-12,speed:100});
+  assert.deepEqual(second.pulses.map(p=>p.time),[0,.5,1,1.5,2,2.5]);
+  assert.equal(second.beat,.5);
 });

@@ -122,6 +122,9 @@ export function accompany(plan, start, output, until = Infinity) {
   return start + plan.duration;
 }
 export function metronome(when, beat, beats) {
+  metronomeAt(when,Array.from({length:beats},(_,i)=>i*beat));
+}
+export function metronomeAt(when, offsets, output = ctx.destination) {
   // A short, unpitched tap gives timing but no clue to the target note.
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .025), ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -131,9 +134,9 @@ export function metronome(when, beat, beats) {
     data[i] = .3 * (noise - previous) * Math.min(1, t / .001) * Math.exp(-t / .004);
     previous = noise;
   }
-  for (let i = 0; i < beats; i++) {
+  for (const offset of offsets) {
     const tap = ctx.createBufferSource();
-    tap.buffer = buffer; tap.connect(ctx.destination); track(tap); tap.start(when + i * beat);
+    tap.buffer = buffer; tap.connect(output); track(tap); tap.start(when + offset);
   }
 }
 export function replay(samples, rate, when = ctx.currentTime, loop = false) {

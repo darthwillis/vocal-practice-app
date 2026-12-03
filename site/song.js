@@ -38,7 +38,10 @@ export async function readMidi(bytes) {
     if (!Number.isFinite(length) || length < 1 || bars.length >= 4096) throw new Error("Unsupported MIDI meter or length (maximum 4096 bars).");
     // Keep trailing rests in the last measure so a loop lands on the next downbeat.
     const next = Math.min(tick+length, meters[meter]?.ticks ?? Infinity);
-    bars.push({start:header.ticksToSeconds(tick), end:header.ticksToSeconds(next), bpm:header.tempos[tempo].bpm});
+    const pulseTicks=header.ppq*4/signature[1], beats=[];
+    for (let n=0;n<signature[0] && tick+n*pulseTicks<next;n++) beats.push(header.ticksToSeconds(tick+n*pulseTicks));
+    bars.push({start:header.ticksToSeconds(tick), end:header.ticksToSeconds(next), bpm:header.tempos[tempo].bpm,
+      count:signature[0], unit:signature[1], beats});
     tick=next;
   }
   if (!bars.length || !Number.isFinite(bars.at(-1).end)) throw new Error("No usable musical timeline in this file.");
@@ -85,17 +88,44 @@ export function songPhrase(song,{track,from,to,speed,transpose}) {
   const ungradable=t.drum ? "Drum track: select a pitched melody for grading." :
     overlapping(notes.map(n=>({...n,end:n.start+n.duration}))) ? "Overlapping notes: audition this part, then choose a single-note melody track or passage to grade." :
     notes.some(n=>n.midi<21 || n.midi>97) ? "Outside the supported singing range (A0–C♯7). Transpose this phrase before grading." : "";
-  return {notes,duration,beat:60/first.bpm*factor,ungradable,from,to};
+  const pulses=song.bars.slice(from-1,to).flatMap((b,i)=>b.beats.map((time,j)=>({
+    time:(time-first.start)*factor,bar:from+i,number:j+1,count:b.count
+  })));
+  if (pulses.length>2048) return {error:"Choose a shorter passage (up to 2048 metronome beats)."};
+  return {notes,duration,pulses,beat:60/first.bpm*4/first.unit*factor,ungradable,from,to};
+}
+
+// Interpolate between actual MIDI beat times, not an average tempo for the selection.
+export function songBeatAt({pulses,duration},elapsed) {
+  if (elapsed<0 || elapsed>=duration) return null;
+  let lo=0, hi=pulses.length;
+  while (lo+1<hi) {
+    const mid=Math.floor((lo+hi)/2);
+    if (pulses[mid].time<=elapsed) lo=mid; else hi=mid;
+  }
+  const pulse=pulses[lo], end=pulses[lo+1]?.time ?? duration;
+  return {pulse,phase:lo+(elapsed-pulse.time)/(end-pulse.time)};
 }
 
 export function pianoRoll(phrase) {
   if (phrase.error) return `<p>${escapeText(phrase.error)}</p>`;
   const {notes,duration}=phrase, pitches=notes.map(n=>n.midi), lo=Math.min(...pitches), hi=Math.max(...pitches);
   const y=m=>10+(hi-m)*62/Math.max(4,hi-lo);
+  let lastLabel=-Infinity,lastTick=-Infinity;
+  const grid=phrase.pulses.map(p=>{
+    const x=4+p.time/duration*440, downbeat=p.number===1;
+    if (!downbeat && x-lastTick<4) return "";
+    lastTick=x;
+    const label=downbeat && x-lastLabel>=35;
+    if (label) lastLabel=x;
+    return `<line x1="${x}" x2="${x}" y1="2" y2="82" stroke="${downbeat?"#8b9b8c":"#d4dbd0"}"/>${label?`<text x="${x}" y="98" font-size="10">Bar ${p.bar}</text>`:""}`;
+  }).join("");
   return `<span class="eyebrow">MIDI reference · bars ${phrase.from}–${phrase.to}</span>
-    <svg class="song-roll" viewBox="0 0 450 90" role="img" aria-label="Piano roll: ${notes.length} notes from ${name(lo)} to ${name(hi)}">
+    <svg class="song-roll" viewBox="0 0 450 103" role="img" aria-label="Piano roll: ${notes.length} notes from ${name(lo)} to ${name(hi)}, with bar and beat lines">
+      <g class="midi-grid">${grid}</g>
       ${notes.map(n=>`<rect x="${4+n.start/duration*440}" y="${y(n.midi)}" width="${Math.max(1,n.duration/duration*440)}" height="5" rx="1"><title>Bar ${n.bar} · ${name(n.midi)} · ${n.start.toFixed(2)} s</title></rect>`).join("")}
       <line id="midi-cursor" x1="0" x2="0" y1="2" y2="84" visibility="hidden" stroke="#ad5837" stroke-width="2"/></svg>
+    <span id="midi-position" class="eyebrow" aria-live="off"></span>
     <p class="hint">${notes.length} notes · ${duration.toFixed(1)} s · ${name(lo)}–${name(hi)}. ${phrase.ungradable || "Sing from the count-in. No live pitch hints."}</p>`;
 }
 

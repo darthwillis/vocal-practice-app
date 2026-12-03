@@ -1,5 +1,5 @@
 import { techniques, chart, earNotes, keys, degree, name, reference, deck, metronomeFrame } from "./music.js";
-import { audio, microphone, capture, tones, pianoChord, accompany, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
+import { audio, microphone, capture, tones, pianoChord, accompany, metronome, metronomeAt, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
 import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
 import { directionTone, pitchTone, mark } from "./feedback.js";
@@ -7,7 +7,7 @@ import { staff } from "./staff.js";
 import { wav } from "./wav.js";
 import { timelineMarkup, movePlayhead } from "./timeline.js";
 import { warmPatterns, warmupPlan, warmTakeLimit } from "./warmup.js";
-import { chooseTrack, initialTrack, songPhrase, pianoRoll, escapeText, importMidi, songPhraseLimit } from "./song.js";
+import { chooseTrack, initialTrack, songPhrase, pianoRoll, songBeatAt, escapeText, importMidi, songPhraseLimit } from "./song.js";
 
 const $ = id => document.getElementById(id);
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -39,13 +39,13 @@ let section = sectionFromUrl(), cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let micRequest = null;
 let phase = "idle", ctx;
-let cueFrame = 0, lastPulse = 0;
+let cueFrame = 0, lastPulse = 0, meterSize = 4;
 let clickEnabled = false;
 let referenceSound = "piano";
 let warmRun = null, replayPiano = null;
 let songFile = null, melody = null, vocalClip = null, clipWave = null, songRetry = null;
-let melodyStart = 0;
-const songChoice = {track:0,from:1,to:1,speed:100,transpose:0,loop:false};
+let melodyStart = 0, nextMelodyStart = null, songClickBus = null;
+const songChoice = {track:0,from:1,to:1,speed:100,transpose:0,loop:false,visual:true,click:false};
 const sound = () => warmRun || melody ? "piano" : referenceSound;
 const opt = () => options[section];
 const root = () => (opt().octave + 1) * 12 + opt().key;
@@ -58,8 +58,10 @@ function say(text, error = false) { $("stage-status").textContent = text; $("sta
 function stopSound() {
   if (playing === "preview" && warmRun) { $("live-beat").textContent = ""; highlight(-1); }
   replayPiano?.disconnect(); replayPiano = null;
+  songClickBus?.disconnect(); songClickBus=null; nextMelodyStart=null;
   stopPlayback(); playing = null; playbackEnd = 0;
   $("midi-cursor")?.setAttribute("visibility","hidden");
+  if ($("midi-position")) $("midi-position").textContent="";
   clearCue();
   movePlayhead(null);
 }
@@ -113,7 +115,9 @@ function settings() {
   let html = "";
   if (section === "song") {
     html += `<label>Import MIDI reference<input id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi"></label>
-      <label>Import vocal take<input id="vocal-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff"></label>`;
+      <label>Import vocal take<input id="vocal-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff"></label>
+      <label class="click-option"><input id="song-visual" type="checkbox"${songChoice.visual?" checked":""}>Visual metronome</label>
+      <label class="click-option"><input id="song-click" type="checkbox"${songChoice.click?" checked":""}>Audible metronome</label>`;
     if (songFile) {
       const last=songFile.bars.length;
       html += `<p class="hint song-filename">${escapeText(songFile.filename)} · ${last} bars</p>` +
@@ -142,7 +146,7 @@ function settings() {
       select("endRoot", o.route === "one" ? "Ending root" : "Turning root", rootChoices, o.endRoot);
     if (o.route === "past") html += select("finishRoot","Finishing root",rootChoices,o.finishRoot);
   } else html += select("instrument", "Reference sound", [["piano", "Grand piano"], ["tone", "Simple tone"]], referenceSound);
-  if (isGraded() || warmRun) html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
+  if (isGraded() || warmRun || section==="song") html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
   if (section === "technique") html += select("mode", "Reference", [["phrase", "Full phrase"], ["root", "Do only"]], o.mode);
   if (isGraded() || warmRun) html += `<label class="click-option"><input id="click-track" type="checkbox"${clickEnabled ? " checked" : ""}>${warmRun ? "Audible count-in" : "Audible metronome"}</label>`;
   html += `<p class="hint">${warmRun ? "These pitches set Do for each repetition, not the highest note you’ll sing. The piano moves one semitone between keys." : section === "ear" ? "Only Do plays before you sing, even if the first note is Re or Mi." : section === "technique" ? "One note per beat. Minor patterns begin on La, below the selected Do." : "Choose a comfortable register. The section timer works without the microphone."}</p>`;
@@ -162,6 +166,11 @@ $("settings").onchange = e => {
   const {id,value}=e.target;
   if (id === "midi-file" || id === "vocal-file") {
     const file=e.target.files[0]; if (file) loadSongFile(file,id === "midi-file");
+  } else if (id === "song-visual") {
+    songChoice.visual=e.target.checked; $("beat-guide").hidden=!songChoice.visual;
+  } else if (id === "song-click") {
+    songChoice.click=e.target.checked;
+    if (songClickBus) songClickBus.gain.setTargetAtTime(songChoice.click?1:0,ctx.currentTime,.005);
   } else if (id === "song-loop") {generation++; stopSound();songChoice.loop=e.target.checked; controls();}
   else if (id.startsWith("song-")) {
     const key=id.slice(5);
@@ -258,6 +267,8 @@ function draw() {
   const o = opt();
   warmRun = section === "warm" && o.warmPattern >= 0 ? warmupPlan(root(),o.endRoot,o.finishRoot,o.route,warmPatterns[o.warmPattern],o.bpm,o.beatsPerNote) : null;
   melody = section === "song" && songFile ? songPhrase(songFile,songChoice) : null;
+  $("beat-guide").hidden=section==="song" && !songChoice.visual;
+  if (phase==="idle" && !playing) paintMeter(-1,"",melody?.pulses?.[0].count ?? 4,0);
   const n = sections.findIndex(s => s[0] === section);
   sections.forEach(([id]) => { const t = $(`tab-${id}`); t.setAttribute("aria-selected", String(id === section)); t.tabIndex = id === section ? 0 : -1; });
   $("section").setAttribute("aria-labelledby", `tab-${section}`);
@@ -279,7 +290,7 @@ function draw() {
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
   $("take-hint").textContent = warmRun ? (warmRun.duration > warmTakeLimit ? "This route is over 8 minutes. Play it without recording, or shorten the route to record a take." : "Play without a microphone, or wear headphones and start a take to sing with the piano after the count-in. Use Done to finish early. Only your mic is recorded.") : isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
   settings(); controls(); updateTimer();
-  if (melody) $("take-hint").textContent="Start take plays the first melody note on beat 1. Count four, then sing from the next 1. Use Play MIDI phrase to learn or loop the passage first.";
+  if (melody && !melody.error) $("take-hint").textContent=`Hear the first note on 1, count ${melody.pulses[0].count} beats, then follow the line through the phrase. Dark grid lines mark bars; light lines mark beats. Use headphones with the click.`;
 }
 function controls() {
   const busy = phase !== "idle";
@@ -318,7 +329,35 @@ function playReference(notes = reference(section, opt().mode, seq()), forTake = 
 }
 function playMelody(phrase,start) {
   for (const n of phrase.notes) tones(n.midi,[0],n.duration,start+n.start,"piano",undefined,Infinity,phrase.ungradable ? .55 : 1,.98);
+  scheduleSongClicks(phrase,start);
   return start+phrase.duration;
+}
+function scheduleSongClicks(phrase,start,limit=Infinity) {
+  // Keep the click on its own output so it can be muted mid-preview without restarting the phrase.
+  if (!songClickBus) {
+    songClickBus=ctx.createGain(); songClickBus.gain.value=songChoice.click?1:0;
+    songClickBus.connect(ctx.destination);
+  }
+  metronomeAt(start,phrase.pulses.filter(p=>p.time<limit).map(p=>p.time),songClickBus);
+}
+function paintSong(phrase,elapsed,label,beatOffset=0) {
+  const cursor=$("midi-cursor");
+  cursor.setAttribute("visibility","visible");
+  cursor.setAttribute("transform",`translate(${4+440*Math.max(0,Math.min(1,elapsed/phrase.duration))} 0)`);
+  const frame=songBeatAt(phrase,elapsed);
+  const text=frame ? `Bar ${frame.pulse.bar} · Beat ${frame.pulse.number} of ${frame.pulse.count}` : elapsed<0 ? "Ready" : "Phrase complete";
+  if ($("midi-position").textContent!==text) $("midi-position").textContent=text;
+  if (frame && songChoice.visual) paintMeter(beatOffset+frame.phase,label,frame.pulse.count,frame.pulse.number);
+  else if (lastPulse) paintMeter();
+}
+function animateSongPlayback(phrase) {
+  function frame() {
+    const now=heardTime();
+    if (nextMelodyStart!==null && now>=nextMelodyStart) { melodyStart=nextMelodyStart;nextMelodyStart=null; }
+    paintSong(phrase,now-melodyStart,"Listen");
+    cueFrame=requestAnimationFrame(frame);
+  }
+  frame();
 }
 async function play(which) {
   const same = playing === which;
@@ -335,6 +374,11 @@ async function play(which) {
     } else if (which === "listen") {
       const start = ctx.currentTime + .045;
       playbackEnd = replay(lastTake.samples, lastTake.rate, start);
+      if (lastTake.target) {
+        melodyStart=start;
+        scheduleSongClicks(lastTake.target,start,playbackEnd-start);
+        animateSongPlayback(lastTake.target);
+      }
       if (lastTake.warmup) {
         replayPiano = ctx.createGain();
         replayPiano.gain.value = $("listen-piano").checked ? 1 : 0;
@@ -344,7 +388,9 @@ async function play(which) {
       }
     } else if (melody) {
       melodyStart=ctx.currentTime+.045;
-      playbackEnd=playMelody(which==="correct" ? lastTake.target : melody,melodyStart);
+      const phrase=which==="correct" ? lastTake.target : melody;
+      playbackEnd=playMelody(phrase,melodyStart);
+      animateSongPlayback(phrase);
     } else if (which === "preview" && warmRun) {
       const cue = ctx.currentTime + .045, start = cue + 2 * warmRun.beat;
       pianoChord(warmRun.start, warmRun.beat, cue);
@@ -370,16 +416,25 @@ function highlight(index) {
   $("score").querySelectorAll("[data-slot]").forEach(el => el.classList.toggle("beating", Number(el.dataset.slot) === index));
 }
 function clearCue() {
-  cancelAnimationFrame(cueFrame); cueFrame = 0; paintMeter();
+  cancelAnimationFrame(cueFrame); cueFrame = 0; paintMeter(-1,"",melody?.pulses?.[0].count ?? 4,0);
 }
-function paintMeter(elapsed = -1, label = "") {
-  const { count, position } = metronomeFrame(elapsed);
+function paintMeter(elapsed = -1, label = "", size = 4, number) {
+  const { count:fourCount, position } = metronomeFrame(elapsed);
+  const count=number ?? fourCount, row=$("beat-guide").querySelector(".beat-count");
+  if (size!==meterSize) {
+    row.replaceChildren(...Array.from({length:size>8?1:size},(_,i)=>{
+      const el=document.createElement("span"); el.textContent=i+1; return el;
+    }));
+    meterSize=size; lastPulse=-1;
+  }
   const caption = label ? `Visual metronome · ${label}` : "Visual metronome";
   if ($("beat-caption").textContent !== caption) $("beat-caption").textContent = caption;
   $("beat-needle").style.transform = `translateX(${position * 100}%)`;
   if (count !== lastPulse) {
     lastPulse = count;
-    $("beat-guide").querySelectorAll(".beat-count span").forEach((el, i) => el.classList.toggle("on", i + 1 === count));
+    if (size>8) {
+      row.firstChild.textContent=`${count || "–"}/${size}`; row.firstChild.classList.toggle("on",count>0);
+    } else Array.from(row.children).forEach((el, i) => el.classList.toggle("on", i + 1 === count));
   }
 }
 function tick() {
@@ -388,15 +443,9 @@ function tick() {
     const duration = lastTake.samples.length / lastTake.rate;
     movePlayhead((heardTime() - playbackEnd + duration) / duration);
   }
-  if ((playing==="preview" || playing==="correct") && melody) {
-    const duration=playing==="correct" ? lastTake.target.duration : melody.duration;
-    const elapsed=Math.max(0,heardTime()-melodyStart);
-    const progress=playing==="preview" && songChoice.loop ? (elapsed % duration)/duration : Math.min(1,elapsed/duration);
-    const cursor=$("midi-cursor"); cursor.setAttribute("visibility","visible");
-    cursor.setAttribute("transform",`translate(${4+440*progress} 0)`);
-  }
   if (playing==="preview" && melody && songChoice.loop && ctx.currentTime+.1>=playbackEnd) {
-    playbackEnd=playMelody(melody,Math.max(playbackEnd,ctx.currentTime));
+    nextMelodyStart=Math.max(playbackEnd,ctx.currentTime);
+    playbackEnd=playMelody(melody,nextMelodyStart);
   } else if (playing && heardTime() >= playbackEnd) { stopSound(); controls(); }
 }
 function warmProgress(plan, elapsed) {
@@ -417,22 +466,22 @@ function warmProgress(plan, elapsed) {
 function cueTime() {
   // With no audible clicks there is no output device to wait for. Use the same
   // render clock as the capture worklet. Otherwise keep visuals with the speakers.
-  return warmRun || (isGraded() && clickEnabled) ? heardTime() : ctx.currentTime;
+  return warmRun || (isGraded() && clickEnabled) || (section==="song" && songChoice.click) ? heardTime() : ctx.currentTime;
 }
 function paintCue() {
   if (!session || phase === "ready" || phase === "finishing") return;
-  const { count, start, beat, offsets } = session, now = cueTime();
+  const { count, start, beat, offsets, countBeats } = session, now = cueTime();
   const next = now < start ? "count" : "sing";
   if (next !== phase) {
     phase = next;
-    say(next === "count" ? "Count 1–2–3–4. Start singing on the next 1." : "Recording · sing now."); controls();
+    say(next === "count" ? `Count ${countBeats} beats. Start singing on the next 1.` : "Recording · sing now."); controls();
     if (next === "sing") session.visualCueSeconds = Math.max(0, ctx.currentTime - start);
     if (next === "sing") $("done").focus({ preventScroll: true });
   }
   const i = Math.floor((now - start) / beat);
   const text = phase === "sing"
     ? (isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}${offsets[i] === null ? " · Rest" : ""}` : "Phrase complete · press Done") : fmt((now - start) * 1000))
-    : now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${Math.round((start - count) / beat)}`;
+    : now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${countBeats}`;
   if (phase === "sing" && session.song) {
     const elapsed=now-start, index=session.song.notes.findIndex(n=>elapsed>=n.start && elapsed<n.start+n.duration);
     const label=elapsed>=session.song.duration ? "Phrase complete · press Done" : index<0 ? "Rest" : `Note ${index+1} of ${session.song.notes.length}`;
@@ -442,7 +491,9 @@ function paintCue() {
     $("live-beat").textContent = text;
     if (phase === "sing") highlight(i);
   }
-  if (next === "count" || session.warmup || (isGraded() && i < offsets.length)) paintMeter((now - count) / beat, next === "count" ? "Count in" : "Sing");
+  if (next==="sing" && session.song) paintSong(session.song,now-start,"Sing",countBeats);
+  else if (next==="count") paintMeter((now-count)/beat,"Count in",countBeats,now<count?0:Math.min(countBeats,1+Math.floor((now-count)/beat)));
+  else if (session.warmup || section==="song" || (isGraded() && i < offsets.length)) paintMeter((now-count)/beat,"Sing");
   else if (lastPulse) paintMeter();
   cueFrame = requestAnimationFrame(paintCue);
 }
@@ -475,20 +526,25 @@ async function begin() {
     if (gen !== generation) { mic.release(); return; }
     const beat = melody?.beat ?? 60 / opt().bpm, offsets = seq();
     const count = timing ? Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime())) : ctx.currentTime + .12;
-    const start = count + beat * 4;
+    const countBeats=melody?.pulses[0].count ?? 4;
+    const start = count + beat * countBeats;
     if (notes.length === 1) tones(melody?.notes[0]?.midi ?? root(), notes, beat, count, sound());
     if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
+    if (section==="song" && songChoice.click) {
+      metronome(count,beat,countBeats+(melody?0:Math.ceil(120/beat)));
+      if (melody) scheduleSongClicks(melody,start);
+    }
     if (warmRun) {
       if (clickEnabled) metronome(count, beat, 4);
       pianoChord(warmRun.start, beat, start - 2*beat);
       accompany(warmRun, start);
     }
-    session = { count, start, beat, offsets, rate: ctx.sampleRate, root: melody?.notes[0]?.midi ?? root(), warmup: warmRun, song:melody };
+    session = { count, start, beat, countBeats, offsets, rate: ctx.sampleRate, root: melody?.notes[0]?.midi ?? root(), warmup: warmRun, song:melody };
     const limit = melody ? melody.duration+.65 : warmRun ? warmRun.duration : isGraded() ? (offsets.length + 1) * beat : 120;
     recording = capture(mic, start, limit, samples => {
       if (gen !== generation) return;
       recording = null; micRequest = null; lastTake = { samples, rate: session.rate, warmup: session.warmup };
-      clearCue();
+      if (section==="song") stopSound(); else clearCue();
       if (phase === "finishing") finishReview();
       else {
         phase = "ready"; controls(); highlight(-1); $("live-beat").textContent = "";
@@ -561,7 +617,7 @@ function finishReview() {
   if (s.song && !s.imported) {songRetry={session:s,take:lastTake}; $("last-retry").hidden=false;}
   const factor=s.fit ? samples.length/rate/s.song.duration : 1;
   const spans=s.song?.notes.map(n=>({...n,start:n.start*factor,duration:n.duration*factor}));
-  if (s.song) lastTake.target={...s.song,duration:s.song.duration*factor,notes:spans};
+  if (s.song) lastTake.target={...s.song,duration:s.song.duration*factor,notes:spans,pulses:s.song.pulses.map(p=>({...p,time:p.time*factor}))};
   const analysis = gradeTake(samples, rate, s.beat, s.root, s.song ? s.song.notes.map(n=>n.midi-s.root) : s.offsets, true,{spans});
   let feedback = "<p>Listen back for the detail you worked on. This free-time take isn’t pitch graded.</p>", stored = true;
   if (graded || s.song) {

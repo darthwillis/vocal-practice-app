@@ -19,6 +19,11 @@ test("choose and loop a MIDI phrase; compare an imported vocal excerpt entirely 
   page.on("request",r=>{if(r.method()!=="GET"&&r.method()!=="HEAD") writes.push(r.url());});
   await page.exposeFunction("noteScheduled",t=>scheduled.push(t));
   await page.addInitScript(()=>{
+    const connect=AudioBufferSourceNode.prototype.connect;
+    AudioBufferSourceNode.prototype.connect=function(destination,...args){
+      if (this.buffer?.duration<=.03 && destination instanceof GainNode) window.clickOutput=destination;
+      return connect.call(this,destination,...args);
+    };
     const original=AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start=function(...args){
       if (args.length===2 && Math.abs(this.buffer.duration-18)<.01) window.noteScheduled(args[0]);
@@ -37,6 +42,13 @@ test("choose and loop a MIDI phrase; compare an imported vocal excerpt entirely 
   await page.getByLabel("Transpose target").selectOption("-12");
   await page.getByLabel("Loop phrase playback").check();
   await page.getByRole("button",{name:"Play MIDI phrase"}).click();
+  await expect(page.locator("#midi-position")).toContainText("Bar 2 · Beat");
+  await expect(page.locator(".midi-grid")).toContainText("Bar 2");
+  expect(await page.evaluate(()=>window.clickOutput.gain.value)).toBe(0);
+  await page.getByLabel("Audible metronome").check();
+  await expect.poll(()=>page.evaluate(()=>window.clickOutput.gain.value)).toBeGreaterThan(.99);
+  await page.getByLabel("Audible metronome").uncheck();
+  await expect.poll(()=>page.evaluate(()=>window.clickOutput.gain.value)).toBeLessThan(.01);
   await expect.poll(()=>scheduled.length).toBeGreaterThanOrEqual(8);
   expect(scheduled[4]-scheduled[0]).toBeCloseTo(2,3);
   await page.getByRole("button",{name:"Stop playback"}).click();
@@ -72,6 +84,12 @@ test("choose and loop a MIDI phrase; compare an imported vocal excerpt entirely 
 });
 test("a MIDI phrase retry records only the mic, grades the chosen track and can be compared again",async ({page})=>{
   await page.addInitScript(()=>{
+    window.clickTimes=[];
+    const original=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if (this.buffer?.duration<=.03) window.clickTimes.push(args[0]);
+      return original.apply(this,args);
+    };
     navigator.mediaDevices.getUserMedia=async()=>{
       const ctx=new AudioContext(); await ctx.resume();
       const source=ctx.createOscillator(), gain=ctx.createGain(), dest=ctx.createMediaStreamDestination();
@@ -84,10 +102,21 @@ test("a MIDI phrase retry records only the mic, grades the chosen track and can 
   await page.goto("./#song-work"); await page.getByLabel("Import MIDI reference").setInputFiles(reference());
   await expect(page.getByRole("status")).toContainText("MIDI ready");
   await page.getByLabel("End bar").fill("1"); await page.getByLabel("End bar").press("Tab");
+  await expect(page.getByLabel("Visual metronome")).toBeChecked();
+  await expect(page.getByLabel("Audible metronome")).not.toBeChecked();
+  await page.getByLabel("Visual metronome").uncheck(); await expect(page.locator("#beat-guide")).toBeHidden();
+  await page.getByLabel("Visual metronome").check(); await page.getByLabel("Audible metronome").check();
   await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#midi-position")).toContainText("Bar 1 · Beat",{timeout:8000});
+  await expect(page.locator("#midi-cursor")).toHaveAttribute("visibility","visible");
+  await expect(page.locator("#beat-caption")).toContainText("Sing");
+  const clicks=await page.evaluate(()=>window.clickTimes);
+  expect(clicks).toHaveLength(8);
+  clicks.slice(1).forEach((t,i)=>expect(t-clicks[i]).toBeCloseTo(.5,5));
   await expect(page.getByRole("status")).toContainText("Recording stopped",{timeout:12000});
   expect(await page.evaluate(()=>window.input.getTracks()[0].readyState)).toBe("ended");
   await expect(page.locator("#review")).toBeHidden();
+  await expect(page.locator("#midi-cursor")).toHaveAttribute("visibility","hidden");
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.locator("#review")).toContainText("2 in tune of 4 scored notes");
   const silent=new Float32Array(2*24000);
