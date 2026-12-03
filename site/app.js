@@ -22,7 +22,7 @@ const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, sinc
 let section = "warm", cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let phase = "idle", ctx;
-let cueFrame = 0;
+let cueFrame = 0, lastPulse = 0;
 let clickEnabled = false;
 let referenceSound = "piano";
 const opt = () => options[section];
@@ -35,11 +35,11 @@ const indexed = values => values.map((v, i) => [i, v]);
 function say(text, error = false) { $("stage-status").textContent = text; $("stage-status").classList.toggle("error", error); }
 function stopSound() {
   stopPlayback(); playing = null; playbackEnd = 0;
+  clearCue();
   movePlayhead(null);
 }
 function discard() {
   generation++;
-  clearCue();
   recording?.cancel(); recording = null; session = null; phase = "idle";
   stopSound(); lastTake = null; $("review").hidden = true; $("review").replaceChildren();
   $("live-beat").textContent = ""; say("");
@@ -139,8 +139,19 @@ function controls() {
   if ($("correct")) $("correct").textContent = playing === "correct" ? "Stop reference" : "Play correct phrase";
   if ($("listen")) $("listen").textContent = playing === "listen" ? "Stop my take" : "Play my take";
 }
-function playReference() {
-  return tones(root(), reference(section, opt().mode, seq()), 60 / opt().bpm, ctx.currentTime + .045, referenceSound);
+function playReference(notes = reference(section, opt().mode, seq())) {
+  const beat = 60 / opt().bpm, start = ctx.currentTime + .045;
+  const end = tones(root(), notes, beat, start, referenceSound);
+  if (notes.length > 1) {
+    function paintReference() {
+      const now = heardTime();
+      if (now >= end) { clearCue(); return; }
+      paintMeter((now - start) / beat, "Listen");
+      cueFrame = requestAnimationFrame(paintReference);
+    }
+    paintReference();
+  }
+  return end;
 }
 async function play(which) {
   const same = playing === which;
@@ -151,7 +162,7 @@ async function play(which) {
     if (which !== "listen") await prepareSound(referenceSound);
     if (gen !== generation) return;
     playing = which;
-    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : which === "preview" ? playReference() : tones(root(), seq(), 60 / opt().bpm, ctx.currentTime + .045, referenceSound);
+    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : playReference(which === "correct" ? seq() : undefined);
     controls();
   } catch (e) { if (gen === generation) { stopSound(); controls(); say(e.message || "Playback failed.", true); } }
 }
@@ -164,7 +175,17 @@ function highlight(index) {
   $("score").querySelectorAll("[data-slot]").forEach(el => el.classList.toggle("beating", Number(el.dataset.slot) === index));
 }
 function clearCue() {
-  cancelAnimationFrame(cueFrame); cueFrame = 0; $("beat-guide").hidden = true;
+  cancelAnimationFrame(cueFrame); cueFrame = 0; paintMeter();
+}
+function paintMeter(elapsed = -1, label = "") {
+  const { count, position } = metronomeFrame(elapsed);
+  const caption = label ? `Visual metronome · ${label}` : "Visual metronome";
+  if ($("beat-caption").textContent !== caption) $("beat-caption").textContent = caption;
+  $("beat-needle").style.transform = `translateX(${position * 100}%)`;
+  if (count !== lastPulse) {
+    lastPulse = count;
+    $("beat-guide").querySelectorAll(".beat-count span").forEach((el, i) => el.classList.toggle("on", i + 1 === count));
+  }
 }
 function tick() {
   updateTimer();
@@ -183,7 +204,6 @@ function paintCue() {
   const next = now < start ? "count" : "sing";
   if (next !== phase) {
     phase = next;
-    $("beat-guide").hidden = !isGraded();
     say(next === "count" ? (isGraded() ? "Count 1–2–3–4. Start singing on the next 1." : "Get ready to sing.") : "Recording · sing now."); controls();
     if (next === "sing") session.visualCueSeconds = Math.max(0, ctx.currentTime - start);
     if (next === "sing") $("done").focus({ preventScroll: true });
@@ -196,16 +216,9 @@ function paintCue() {
     $("live-beat").textContent = text;
     if (phase === "sing") highlight(i);
   }
-  if (!$("beat-guide").hidden) {
-    if (i >= offsets.length) $("beat-guide").hidden = true;
-    else {
-      const { count: pulse, position } = metronomeFrame((now - count) / beat);
-      $("beat-needle").style.transform = `translateX(${position * 100}%)`;
-      if (session.pulse !== pulse) {
-        session.pulse = pulse;
-        $("beat-guide").querySelectorAll(".beat-count span").forEach((el, j) => el.classList.toggle("on", j + 1 === pulse));
-      }
-    }
+  if (isGraded()) {
+    if (i < offsets.length) paintMeter((now - count) / beat, next === "count" ? "Count in" : "Sing");
+    else if (lastPulse) paintMeter();
   }
   cueFrame = requestAnimationFrame(paintCue);
 }
@@ -225,6 +238,7 @@ async function begin() {
       await new Promise(resolve => setTimeout(resolve, 40));
     }
     if (gen !== generation) return;
+    clearCue();
     phase = "permission"; say("Opening microphone. The count-in starts when it’s ready.");
     stream = await microphone();
     if (gen === generation && ctx.state !== "running") await ctx.resume();

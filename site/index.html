@@ -29,11 +29,11 @@
         <article class="card stage"><div class="stage-head"><span class="eyebrow">On the stand</span><span class="badge" id="grade-mode"></span></div>
           <h3 id="exercise-name"></h3><p id="instruction" class="copy"></p>
           <div class="score" id="score"></div>
-          <div id="stage-status" role="status" aria-live="polite"></div><div id="live-beat" aria-live="off"></div>
-          <div id="beat-guide" aria-hidden="true" hidden>
-            <div class="beat-header"><span class="eyebrow">Visual metronome</span><div class="beat-count"><span>1</span><span>2</span><span>3</span><span>4</span></div></div>
+          <div id="beat-guide" aria-hidden="true">
+            <div class="beat-header"><span class="eyebrow" id="beat-caption">Visual metronome</span><div class="beat-count"><span>1</span><span>2</span><span>3</span><span>4</span></div></div>
             <div class="beat-rail"><div id="beat-needle"></div></div>
           </div>
+          <div id="stage-status" role="status" aria-live="polite"></div><div id="live-beat" aria-live="off"></div>
           <div class="actions">
             <button id="begin" class="primary"><svg class="icon"><use href="#i-mic"/></svg>Start take</button>
             <button id="preview" class="outline"></button>

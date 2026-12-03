@@ -167,8 +167,30 @@ test("Start take plays the phrase before touching the mic; cancel and slow permi
     "Beat 1 of 5:1","Beat 2 of 5:2","Beat 3 of 5:3","Beat 4 of 5:4","Beat 5 of 5:1"
   ]));
   await page.getByRole("button",{name:"Cancel take"}).click();
-  await expect(page.locator("#beat-guide")).toBeHidden();
+  await expect(page.locator("#beat-guide")).toBeVisible();
+  await expect(page.locator(".beat-count .on")).toHaveCount(0);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+});
+test("the metronome stays in place, swings with the phrase, and stays parked for Do", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("tab",{name:"Technique"}).click();
+  const guide = page.locator("#beat-guide"), pulse = guide.locator(".on");
+  await expect(guide).toBeVisible();
+  const layout = () => guide.evaluate(el => [el.offsetTop, el.offsetLeft, el.offsetWidth, el.offsetHeight]);
+  const box = await layout();
+  await page.getByLabel("Tempo").selectOption("120");
+  await page.getByRole("button",{name:"Play phrase"}).click();
+  await expect(pulse).toHaveText("2");
+  await expect(page.locator("#beat-needle")).not.toHaveCSS("transform","matrix(1, 0, 0, 1, 0, 0)");
+  await page.getByRole("button",{name:"Stop playback"}).click();
+  await expect(pulse).toHaveCount(0);
+  await page.getByLabel("Reference",{exact:true}).selectOption("root");
+  await page.getByRole("button",{name:"Play Do"}).click();
+  await expect(page.getByRole("button",{name:"Stop playback"})).toBeVisible();
+  await expect(pulse).toHaveCount(0);
+  await expect(page.locator("#beat-needle")).toHaveCSS("transform","matrix(1, 0, 0, 1, 0, 0)");
+  await expect(page.getByRole("button",{name:"Play Do"})).toBeVisible();
+  expect(await layout()).toEqual(box);
 });
 test("combined phrase previews leave exactly one rest beat at each repeated syllable", async ({page}) => {
   await syntheticInput(page);
