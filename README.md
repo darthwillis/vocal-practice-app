@@ -17,7 +17,7 @@ Each section has a separately controlled stopwatch; changing sections pauses it.
 
 **Start take** plays the same reference as the preview before opening the microphone, so device setup cannot interrupt the phrase. The full count-in starts once the mic is ready. Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.
 
-When following the screen, sing as the count-in bar reaches its right edge, on the beat **after 4**. With the audible metronome off, the visual uses the recording clock directly. On graded takes the level graph marks when the app drew the sing cue and when it first detected a pitch; these are estimates, not a measurement of device latency.
+In Technique and Ear training, the visual metronome swings continuously through the count-in and the phrase. The needle reaches the left edge on **1** and **3**, the right edge on **2** and **4**. Count four beats, then sing on the next **1**, when the needle returns to the left. The numbered indicator keeps counting with reduced motion enabled, without the moving needle. With the audible metronome off, the visual uses the recording clock directly. On graded takes the level graph marks when the app drew the sing cue and when it first detected a pitch; these are estimates, not a measurement of device latency.
 
 ### Reading feedback
 

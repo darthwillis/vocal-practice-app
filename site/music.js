@@ -17,6 +17,13 @@ export const major = ["Do", "", "Re", "", "Mi", "Fa", "", "Sol", "", "La", "", "
 export const name = midi => keys[midi % 12] + (Math.floor(midi / 12) - 1);
 export const degree = offset => major[(offset % 12 + 12) % 12];
 export const hz = midi => 440 * 2 ** ((midi - 69) / 12);
+export function metronomeFrame(elapsedBeats) {
+  if (elapsedBeats < 0) return { count: 0, position: 0 };
+  return {
+    count: Math.floor(elapsedBeats) % 4 + 1,
+    position: (1 - Math.cos(Math.PI * elapsedBeats)) / 2
+  };
+}
 export const reference = (section, mode, offsets) => section === "technique" && mode === "phrase" ? offsets : [0];
 export function deck(shuffle) {
   const cards = chart.map((_, i) => i);

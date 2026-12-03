@@ -1,4 +1,4 @@
-import { techniques, chart, earNotes, keys, degree, name, reference, deck } from "./music.js";
+import { techniques, chart, earNotes, keys, degree, name, reference, deck, metronomeFrame } from "./music.js";
 import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
 import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
@@ -184,7 +184,7 @@ function paintCue() {
   if (next !== phase) {
     phase = next;
     $("beat-guide").hidden = !isGraded();
-    say(next === "count" ? (isGraded() ? "Get ready · sing on the beat after 4, when the bar reaches the end." : "Get ready to sing.") : "Recording · sing now."); controls();
+    say(next === "count" ? (isGraded() ? "Count 1–2–3–4. Start singing on the next 1." : "Get ready to sing.") : "Recording · sing now."); controls();
     if (next === "sing") session.visualCueSeconds = Math.max(0, ctx.currentTime - start);
     if (next === "sing") $("done").focus({ preventScroll: true });
   }
@@ -197,8 +197,15 @@ function paintCue() {
     if (phase === "sing") highlight(i);
   }
   if (!$("beat-guide").hidden) {
-    if (i >= 1) $("beat-guide").hidden = true;
-    else $("beat-fill").style.transform = `scaleX(${Math.max(0, Math.min(1, (now-count)/(start-count)))})`;
+    if (i >= offsets.length) $("beat-guide").hidden = true;
+    else {
+      const { count: pulse, position } = metronomeFrame((now - count) / beat);
+      $("beat-needle").style.transform = `translateX(${position * 100}%)`;
+      if (session.pulse !== pulse) {
+        session.pulse = pulse;
+        $("beat-guide").querySelectorAll(".beat-count span").forEach((el, j) => el.classList.toggle("on", j + 1 === pulse));
+      }
+    }
   }
   cueFrame = requestAnimationFrame(paintCue);
 }

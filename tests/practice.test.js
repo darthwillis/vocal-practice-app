@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { techniques, chart, deck, hz, earNotes, reference } from "../site/music.js";
+import { techniques, chart, deck, hz, earNotes, reference, metronomeFrame } from "../site/music.js";
 import { grade, gradeTake, verdict } from "../site/pitch.js";
 import { summarize } from "../site/log.js";
 import { staff } from "../site/staff.js";
@@ -12,6 +12,16 @@ test("the eight teaching patterns preserve every beat, including repeated joins"
   const up = "0,4,2,5,4,7,5,9,7,11,9,12,14,11,12";
   const down = "12,9,11,7,9,5,7,4,5,2,4,0,2,-1,0";
   assert.deepEqual(techniques.map(t => t[1].join(",")), [a,b,c,d,`${a},${b},-1,-3,${c},${d}`,up,down,`${up},${down}`]);
+});
+test("the needle lands at alternating ends on the beat and keeps time across the count-in", () => {
+  assert.deepEqual(metronomeFrame(-.1), { count:0, position:0 });
+  for (let beat = 0; beat < 10; beat++) {
+    const hit = metronomeFrame(beat);
+    assert.equal(hit.count, beat % 4 + 1);
+    assert.ok(Math.abs(hit.position - beat % 2) < 1e-8);
+    assert.ok(Math.abs(metronomeFrame(beat + .5).position - .5) < 1e-8);
+    assert.ok(Math.abs(metronomeFrame(beat + .999).position - metronomeFrame(beat + 1.001).position) < 1e-8);
+  }
 });
 test("chart and shuffled deck cover all 27 triples; starting reference is always Do", () => {
   assert.equal(chart.join(" "), "ddd ddr drd drr drm dmr ddm dmd dmm mmm mmd mdm mdd mrd mdr mmr mrm mrr rrr rrd rdr rdd rdm rmd rrm rmr rmm");

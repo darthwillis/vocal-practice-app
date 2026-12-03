@@ -153,13 +153,18 @@ test("Start take plays the phrase before touching the mic; cancel and slow permi
   await page.evaluate(() => {
     const beat = document.getElementById("live-beat");
     window.beatsSeen = new Set();
-    new MutationObserver(() => window.beatsSeen.add(beat.textContent)).observe(beat, { childList: true });
+    new MutationObserver(() => {
+      const pulse = document.querySelector(".beat-count .on")?.textContent;
+      if (!document.querySelector("#beat-guide").hidden) window.beatsSeen.add(`${beat.textContent}:${pulse}`);
+    }).observe(beat, { childList: true });
     window.allowMic();
   });
-  await expect.poll(() => page.evaluate(() => [...window.beatsSeen])).toEqual(expect.arrayContaining([
-    "Count in · 1 of 4","Count in · 2 of 4","Count in · 3 of 4","Count in · 4 of 4","Beat 1 of 5"
+  await expect.poll(() => page.evaluate(() => [...window.beatsSeen]), { timeout: 10000 }).toEqual(expect.arrayContaining([
+    "Count in · 1 of 4:1","Count in · 2 of 4:2","Count in · 3 of 4:3","Count in · 4 of 4:4",
+    "Beat 1 of 5:1","Beat 2 of 5:2","Beat 3 of 5:3","Beat 4 of 5:4","Beat 5 of 5:1"
   ]));
   await page.getByRole("button",{name:"Cancel take"}).click();
+  await expect(page.locator("#beat-guide")).toBeHidden();
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
 });
 test("song take can finish early and replay without receiving a grade or writing history", async ({page}) => {
