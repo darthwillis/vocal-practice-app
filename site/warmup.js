@@ -21,12 +21,17 @@ export function warmupPlan(start, end, finish, path, pattern, bpm) {
   }
   walk(end);
   if (path !== "one") walk(path === "back" ? start : finish);
-  const notes = [];
+  const notes = [], chords = [], passStarts = [];
   for (const root of roots) {
-    if (notes.length) notes.push(null); // One breath beat between keys, not after the last note.
+    if (notes.length) {
+      const on = notes.length;
+      chords.push({ on, root: roots[passStarts.length-1] }, { on: on + .5, root });
+      notes.push(null, null); // Chord handoff on 1-and, then a completely silent beat.
+    }
+    passStarts.push(notes.length);
     notes.push(...pattern.map(offset => root - start + offset));
   }
   const beat = 60 / bpm;
-  return { start, roots, pattern, notes, beat, duration: beat * notes.length,
+  return { start, roots, pattern, notes, chords, passStarts, beat, duration: beat * notes.length,
     low: Math.min(...roots) + Math.min(...pattern), high: Math.max(...roots) + Math.max(...pattern) };
 }

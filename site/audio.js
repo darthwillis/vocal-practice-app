@@ -44,7 +44,7 @@ export function heardTime() {
   }
   return ctx.currentTime - (ctx.outputLatency || 0);
 }
-export function tones(root, offsets, beat, when, sound, output = ctx.destination, until = Infinity) {
+export function tones(root, offsets, beat, when, sound, output = ctx.destination, until = Infinity, volume = 1) {
   for (let i = 0; i < offsets.length; i++) {
     const start = when + i * beat, end = start + beat * 0.84;
     if (start >= until) break;
@@ -54,8 +54,8 @@ export function tones(root, offsets, beat, when, sound, output = ctx.destination
       const midi = root + offsets[i], index = Math.max(0, Math.min(8, Math.round((midi - 36) / 6)));
       const source = ctx.createBufferSource(), gain = ctx.createGain();
       source.buffer = piano; source.playbackRate.value = 2 ** ((midi - (36 + 6 * index)) / 12);
-      gain.gain.setValueAtTime(.48, start);
-      gain.gain.setValueAtTime(.48, end - .05);
+      gain.gain.setValueAtTime(.48 * volume, start);
+      gain.gain.setValueAtTime(.48 * volume, end - .05);
       gain.gain.linearRampToValueAtTime(0, end);
       source.connect(gain).connect(output); track(source, gain);
       source.start(start, 2 * index); source.stop(Math.min(end, until));
@@ -70,6 +70,17 @@ export function tones(root, offsets, beat, when, sound, output = ctx.destination
     osc.connect(gain).connect(output); track(osc, gain); osc.start(start); osc.stop(Math.min(end, until));
   }
   return when + offsets.length * beat;
+}
+export function pianoChord(root, length, when, output, until) {
+  for (const offset of [0,4,7]) tones(root, [offset], length, when, "piano", output, until, .45);
+}
+export function accompany(plan, start, output, until = Infinity) {
+  for (const { on, root } of plan.chords) {
+    const when = start + on * plan.beat;
+    if (when >= until) break;
+    pianoChord(root, plan.beat / 2, when, output, until);
+  }
+  return tones(plan.start, plan.notes, plan.beat, start, "piano", output, until);
 }
 export function metronome(when, beat, beats) {
   // A short, unpitched tap gives timing but no clue to the target note.

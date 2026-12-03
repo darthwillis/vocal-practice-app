@@ -18,7 +18,8 @@ dialog{width:min(580px,calc(100% - 24px));max-height:87dvh;overflow:auto;backgro
 .result-mark{display:inline-block;padding:2px 6px;border-radius:4px;background:var(--result-bg);color:var(--result-fg);font-weight:650;line-height:1.35}
 .result-ink{color:var(--result-fg);font-weight:650}.empty-stat{color:#626a65}
 #log td .result-mark{min-width:2ch;text-align:center}
-#pitchy-trial{margin:12px 0}#pitchy-trial summary{cursor:pointer;font-weight:650;padding:8px 0}
+#pitchy-trial,#warm-check{margin:12px 0}#pitchy-trial summary,#warm-check summary{cursor:pointer;font-weight:650;padding:8px 0}
+#warm-check label{display:block;margin:10px 0}#warm-check select{margin-left:8px;min-height:44px}
 .chips .rest{border-style:dashed;font-style:italic}
 #beat-guide{margin:6px 0 14px;padding:8px 14px 12px;border:1px solid var(--rule);border-radius:8px;background:#f3f5ec}
 .beat-header,.beat-count{display:flex;align-items:center;gap:5px}.beat-header{justify-content:space-between}

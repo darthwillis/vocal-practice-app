@@ -79,10 +79,29 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(comparison.locator("tbody tr").first().locator("td").last()).toContainText("In tune");
   await trial.click(); await trial.click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pitchbook.practice.v1")))).toEqual(rows);
+  await page.getByRole("button",{name:"Next phrase & start take"}).click();
+  await expect(page.getByRole("heading",{name:"Phrase 11"})).toBeVisible();
+  await expect(page.locator("#live-beat")).toContainText("Count in",{timeout:5000});
+  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131,165,165,165,131]);
+  await page.getByRole("button",{name:"Cancel take"}).click();
   await page.reload();
   await page.getByRole("button",{name:"Practice log"}).click();
   await expect(page.getByRole("dialog")).toContainText("1 graded take · 3 scored beats");
   expect(writes).toEqual([]); expect(errors).toEqual([]);
+});
+test("the last shuffled card restarts the same deck and immediately cues a new take", async ({page}) => {
+  await syntheticInput(page);
+  await page.goto("./"); await page.getByRole("tab",{name:"Ear training"}).click();
+  await page.getByLabel("Practice order").selectOption("shuffle");
+  const first = (await page.locator("#card option").first().innerText()).slice(0,2);
+  await page.locator("#card").selectOption("26"); await page.getByLabel("Tempo").selectOption("120");
+  await page.getByRole("button",{name:"Start take"}).click();
+  await expect(page.locator("#stage-status")).toContainText("Recording stopped",{timeout:14000});
+  await page.getByRole("button",{name:"Done & review"}).click();
+  await page.getByRole("button",{name:"First phrase & start take"}).click();
+  await expect(page.getByRole("heading",{name:`Phrase ${first}`})).toBeVisible();
+  await expect(page.locator("#live-beat")).toContainText("Count in",{timeout:5000});
+  expect(await page.evaluate(()=>window.references.map(Math.round))).toEqual([131,131]);
 });
 test("the log derives interval widths from existing takes without rewriting history or inferring fifths", async ({page}) => {
   await page.goto("./");
@@ -279,19 +298,31 @@ test("guided warm-up transposes during a take and independently mutes the piano 
   await page.goto("./"); await page.getByLabel("Vocal exercise").selectOption({label:"Vee vaa vee"});
   await page.getByLabel("Piano pattern").selectOption("1");
   await page.getByLabel("Ending root").selectOption("49"); await page.getByLabel("Tempo").selectOption("80");
+  // Compare scheduled piano attacks on the actual audio clock, not the JS call order.
+  const events = () => page.evaluate(() => {
+    const first = Math.min(...window.noteStarts);
+    return window.references.map((f,i)=>[Math.round((window.noteStarts[i]-first)/.75*2)/2,Math.round(f)])
+      .sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
+  });
+  const expected = [[0,131],[0,165],[0,196],[2,131],[3,196],[4,131],
+    [5,131],[5,165],[5,196],[5.5,139],[5.5,175],[5.5,208],[7,139],[8,208],[9,139]];
   await page.getByRole("button",{name:"Play warm-up"}).click();
-  await expect.poll(() => page.evaluate(() => window.references.map(Math.round))).toEqual([131,196,131,139,208,139]);
+  await expect.poll(events).toEqual(expected);
   expect(await page.evaluate(() => window.input)).toBeUndefined();
   await page.getByRole("button",{name:"Stop playback"}).click();
   await page.evaluate(() => { window.references=[]; window.noteStarts=[]; });
   await page.getByRole("button",{name:"Start take"}).click();
   await expect(page.locator("#stage-status")).toContainText("Recording stopped",{timeout:16000});
-  expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131,131,196,131,139,208,139]);
-  const times = await page.evaluate(() => window.noteStarts);
-  expect(times[4] - times[3]).toBeCloseTo(1.5,4);
+  expect(await events()).toEqual(expected);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.getByRole("table")).toHaveCount(0);
+  await page.getByText("Check sustained notes",{exact:true}).click();
+  await page.getByLabel("Recorded key").selectOption("1");
+  const notes = page.getByRole("table",{name:"Sustained notes in selected key"}).locator("tbody tr");
+  await expect(notes).toHaveCount(3);
+  await expect(notes.first()).toContainText("Do · D♭3");
+  await expect(notes.filter({hasText:"Unscored"})).toHaveCount(3);
   await page.evaluate(() => {
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function(...args) {
@@ -346,9 +377,12 @@ test("finishing a warm-up early replays only the recorded portion of its route",
   await syntheticInput(page,48);
   await page.goto("./"); await page.getByLabel("Tempo").selectOption("120");
   await page.getByRole("button",{name:"Start take"}).click();
-  await expect(page.locator("#live-beat")).toContainText("Key 1 of 5",{timeout:9000});
+  await expect(page.locator("#live-beat")).toContainText("Mi",{timeout:9000});
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.getByLabel("Include piano on playback")).toBeChecked();
+  await page.getByText("Check sustained notes",{exact:true}).click();
+  await expect(page.locator("#check-pass option")).toHaveCount(1);
+  await expect(page.getByRole("table",{name:"Sustained notes in selected key"}).locator("tbody tr").first()).toContainText("In tune");
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
   await page.evaluate(() => {
     window.references=[]; window.noteStarts=[];

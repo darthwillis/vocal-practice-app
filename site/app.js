@@ -1,5 +1,5 @@
 import { techniques, chart, earNotes, keys, degree, name, reference, deck, metronomeFrame } from "./music.js";
-import { audio, microphone, capture, tones, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
+import { audio, microphone, capture, tones, pianoChord, accompany, metronome, replay, stopPlayback, heardTime, prepareSound } from "./audio.js";
 import { gradeTake, verdict, tolerance, semitonesAway } from "./pitch.js";
 import { save, renderLog } from "./log.js";
 import { directionTone, pitchTone, mark } from "./feedback.js";
@@ -124,9 +124,12 @@ $("settings").onchange = e => {
 $("settings").onclick = e => {
   const id = e.target.closest("button")?.id;
   if (id === "next" || id === "back") {
-    discard(); cardPos = (cardPos + (id === "next" ? 1 : 26)) % 27; draw(); $(id).focus();
+    stepCard(id === "next" ? 1 : -1); $(id).focus();
   }
 };
+function stepCard(step) {
+  discard(); cardPos = (cardPos + step + cards.length) % cards.length; draw();
+}
 function draw() {
   const o = opt();
   warmRun = section === "warm" && o.warmPattern >= 0 ? warmupPlan(root(),o.endRoot,o.finishRoot,o.route,warmPatterns[o.warmPattern][1],o.bpm) : null;
@@ -135,7 +138,7 @@ function draw() {
   $("section").setAttribute("aria-labelledby", `tab-${section}`);
   $("kicker").textContent = `Section 0${n + 1} / 04`;
   $("chapter-title").textContent = section === "ear" ? "Ear training & sight singing" : sections[n][1];
-  $("grade-mode").textContent = isGraded() ? "After-take feedback" : "Ungraded";
+  $("grade-mode").textContent = isGraded() ? "After-take feedback" : warmRun ? "Optional note check" : "Ungraded";
   let title, copy;
   if (section === "warm") [title, copy] = warmups[opt().warmup];
   if (section === "song") [title, copy] = ["Song passage", "Pick one passage and a starting key. Sing at your own pace, then replay your phrasing. There’s no score to match here."];
@@ -145,7 +148,7 @@ function draw() {
   $("score").innerHTML = warmRun ? (warmRun.error ? `<p>${warmRun.error}</p>` :
     `<span class="eyebrow">Piano accompaniment · ${name(root())} → ${name(o.endRoot)}${o.route === "one" ? "" : ` → ${name(warmRun.roots.at(-1))}`}</span>
     <ol class="chips">${warmRun.pattern.map((n,i)=>`<li data-slot="${i}">${degree(n)}</li>`).join("")}</ol>
-    <p class="hint">${warmRun.roots.length} ${warmRun.roots.length === 1 ? "pass" : "passes"} · ${fmt(Math.ceil(warmRun.duration)*1000)} · sung range ${name(warmRun.low)}–${name(warmRun.high)} · one breath beat between keys</p>`) : isGraded() ? (opt().display === "staff" ? staff(root(), seq()) :
+    <p class="hint">${warmRun.roots.length} ${warmRun.roots.length === 1 ? "pass" : "passes"} · ${fmt(Math.ceil(warmRun.duration)*1000)} · sung range ${name(warmRun.low)}–${name(warmRun.high)} · between keys: two chord cues on 1-and, then one breath beat</p>`) : isGraded() ? (opt().display === "staff" ? staff(root(), seq()) :
     `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => s === null ? `<li data-slot="${i}" class="rest" title="One beat of rest">Rest</li>` : `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
   $("take-hint").textContent = warmRun ? (warmRun.duration > warmTakeLimit ? "This route is over 8 minutes. Play it without recording, or shorten the route to record a take." : "Play without a microphone, or wear headphones and start a take to sing with the piano after the count-in. Use Done to finish early. Only your mic is recorded.") : isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
@@ -197,15 +200,16 @@ async function play(which) {
         replayPiano.gain.value = $("listen-piano").checked ? 1 : 0;
         replayPiano.connect(ctx.destination);
         const w = lastTake.warmup;
-        tones(w.start, w.notes, w.beat, start, "piano", replayPiano, playbackEnd);
+        accompany(w, start, replayPiano, playbackEnd);
       }
     } else if (which === "preview" && warmRun) {
-      const start = ctx.currentTime + .045;
-      playbackEnd = tones(warmRun.start, warmRun.notes, warmRun.beat, start, "piano");
+      const cue = ctx.currentTime + .045, start = cue + 2 * warmRun.beat;
+      pianoChord(warmRun.start, warmRun.beat, cue);
+      playbackEnd = accompany(warmRun, start);
       function paintWarmPreview() {
         const now = heardTime();
         if (now >= playbackEnd) return;
-        paintMeter((now - start) / warmRun.beat, "Play along");
+        paintMeter((now - (now < start ? cue : start)) / warmRun.beat, now < start ? "Get ready" : "Play along");
         warmProgress(warmRun, now - start);
         cueFrame = requestAnimationFrame(paintWarmPreview);
       }
@@ -245,9 +249,11 @@ function tick() {
 }
 function warmProgress(plan, elapsed) {
   const i = Math.floor(elapsed / plan.beat);
-  if (i < 0 || i >= plan.notes.length) return;
-  const pass = Math.floor(i / (plan.pattern.length + 1)), slot = i % (plan.pattern.length + 1);
-  const text = slot === plan.pattern.length ? `Breathe · next Do ${name(plan.roots[pass+1])}` :
+  if (i >= plan.notes.length) return;
+  const pass = Math.max(0,plan.passStarts.findLastIndex(b => b <= i)), slot = i - plan.passStarts[pass];
+  const text = i < 0 ? (i < -1 ? `Starting chord · ${name(plan.start)}` : "Breathe · sing on the next beat") :
+    slot === plan.pattern.length ? `Chord cue · ${name(plan.roots[pass])} → ${name(plan.roots[pass+1])}` :
+    slot > plan.pattern.length ? `Breathe · next Do ${name(plan.roots[pass+1])}` :
     `Key ${pass+1} of ${plan.roots.length} · Do ${name(plan.roots[pass])} · ${degree(plan.pattern[slot])}`;
   if ($("live-beat").textContent !== text) {
     $("live-beat").textContent = text; highlight(slot);
@@ -284,7 +290,7 @@ function paintCue() {
 async function begin() {
   discard(); const gen = generation;
   phase = "reference"; controls(); $("cancel").focus({ preventScroll: true });
-  say(section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.");
+  say(warmRun ? "Preparing the piano." : section === "technique" && opt().mode === "phrase" ? "Listen to the reference phrase." : "Listen to Do.");
   let stream;
   try {
     ctx = await audio(); if (gen !== generation) return;
@@ -292,25 +298,28 @@ async function begin() {
     // reference in playback-only mode, just like Play phrase, before that switch.
     if (warmRun && warmRun.duration * ctx.sampleRate > 24000000) throw new Error("This route is too long to record at this device’s sample rate. Shorten it or use Play warm-up without recording.");
     await prepareSound(sound()); if (gen !== generation) return;
-    const timing = playReference(undefined, true);
-    while (gen === generation && heardTime() < timing.end) {
-      if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
-      await new Promise(resolve => setTimeout(resolve, 40));
+    let timing;
+    if (!warmRun) {
+      timing = playReference(undefined, true);
+      while (gen === generation && heardTime() < timing.end) {
+        if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+      if (gen !== generation) return;
+      timing.renderHome = timing.home + Math.max(0, ctx.currentTime - heardTime());
     }
-    if (gen !== generation) return;
-    // Keep the silent return on its original clock even if opening the mic changes output latency.
-    timing.renderHome = timing.home + Math.max(0, ctx.currentTime - heardTime());
     phase = "permission"; say("Opening microphone. The count-in starts when it’s ready.");
     stream = await microphone();
     if (gen === generation && ctx.state !== "running") await ctx.resume();
     if (gen !== generation) { stream.getTracks().forEach(t => t.stop()); return; }
     const beat = 60 / opt().bpm, offsets = seq();
-    const count = Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime()));
+    const count = timing ? Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime())) : ctx.currentTime + .12;
     const start = count + beat * 4;
     if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
     if (warmRun) {
       if (clickEnabled) metronome(count, beat, 4);
-      tones(warmRun.start, warmRun.notes, beat, start, "piano");
+      pianoChord(warmRun.start, beat, start - 2*beat);
+      accompany(warmRun, start);
     }
     session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root(), warmup: warmRun };
     const limit = warmRun ? warmRun.duration : isGraded() ? (offsets.length + 1) * beat : 120;
@@ -324,6 +333,7 @@ async function begin() {
         say("Recording stopped. Press Done to review your take."); $("done").focus({ preventScroll: true });
       }
     }, e => { if (gen === generation) fail(e); });
+    if (warmRun) cueFrame = requestAnimationFrame(paintCue);
   } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
 }
 $("begin").onclick = begin;
@@ -364,6 +374,22 @@ function enablePitchyTrial(panel, samples, rate, s, baseline) {
     } finally { pending = false; }
   };
 }
+function warmNoteCheck(samples, rate, plan) {
+  const passes = plan.passStarts.flatMap((on,i) => Math.round(on * plan.beat * rate) < samples.length ? [[i,`Pass ${i+1} · Do ${name(plan.roots[i])}`]] : []);
+  const panel = $("warm-check");
+  panel.innerHTML = `<summary>Check sustained notes</summary><p class="hint">Only the steady middle of each sung note is checked, against Do in that key. Glides, trills and straw sounds may not yield a clear pitch. Use headphones to keep guide notes out of the microphone. This check is not added to your practice log.</p>
+    ${select("check-pass","Recorded key",passes,0)}<div class="tablewrap" id="warm-check-result"></div>`;
+  function showPass() {
+    const pass = Number($("check-pass").value), root = plan.roots[pass];
+    const start = plan.passStarts[pass], frame = beat => Math.round(beat * plan.beat * rate);
+    const offsets = plan.pattern.filter((_,i) => frame(start+i) < samples.length);
+    const audio = samples.subarray(frame(start),frame(start+offsets.length));
+    const { notes } = gradeTake(audio,rate,plan.beat,root,offsets,false,{ fixedEntry:0 });
+    $("warm-check-result").innerHTML = `<table aria-label="Sustained notes in selected key"><thead><tr><th>Note</th><th>Target</th><th>Detected</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${notes.map((n,i)=>feedbackRow(n,i,root)).join("")}</tbody></table>`;
+  }
+  panel.ontoggle = () => { if (panel.isConnected && panel.open && !$("warm-check-result").firstChild) showPass(); };
+  $("check-pass").onchange = showPass;
+}
 function finishReview() {
   const s = session;
   phase = "idle"; session = null; stopSound(); controls(); highlight(-1); $("live-beat").textContent = "";
@@ -384,8 +410,11 @@ function finishReview() {
   }
   const comparison = graded ? '<details id="pitchy-trial"><summary>Compare with Pitchy</summary><div class="comparison-body"></div></details>' : "";
   const mix = s.warmup ? `<label class="playback-mix"><input id="listen-piano" type="checkbox" checked> Include piano on playback</label><p class="hint">Switch while listening to compare. Save WAV exports microphone audio only.</p>` : "";
-  if (s.warmup) feedback = "<p>This warm-up is ungraded. The timeline shows your microphone, not the piano part.</p>";
-  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${mix}${comparison}${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
+  if (s.warmup) feedback = "<p>The timeline shows the recorded microphone signal, not the piano part.</p>";
+  const nextTake = section === "ear" ? `<button id="next-take" class="primary">${cardPos === cards.length-1 ? "First phrase &amp; start take" : "Next phrase &amp; start take"}</button>` : "";
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons">${nextTake}<button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${mix}${s.warmup ? '<details id="warm-check"></details>' : ""}${comparison}${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
+  if (s.warmup) warmNoteCheck(samples,rate,s.warmup);
+  if (nextTake) $("next-take").onclick = () => { stepCard(1); begin(); };
   if (s.warmup) $("listen-piano").onchange = e => {
     if (replayPiano) replayPiano.gain.setTargetAtTime(e.target.checked ? 1 : 0, ctx.currentTime, .01);
   };
