@@ -17,6 +17,8 @@ Each section has a separately controlled stopwatch; changing sections pauses it.
 
 **Start take** plays the same reference as the preview before opening the microphone, so device setup cannot interrupt the phrase. The full count-in starts once the mic is ready. Switch on **Audible metronome** in Technique or Ear training for unpitched clicks during the count-in and on every singing beat. It is off by default. Headphones keep speaker bleed out of the recording.
 
+When following the screen, sing as the count-in bar reaches its right edge, on the beat **after 4**. With the audible metronome off, the visual uses the recording clock directly. On graded takes the level graph marks when the app drew the sing cue and when it first detected a pitch; these are estimates, not a measurement of device latency.
+
 ### Reading feedback
 
 After **Done & review**, the take timeline shows the recorded input level and detected pitches from start to stop. Play your take to follow the cursor. On graded takes, vertical boundaries mark the first and last analysis frames for each target, including any entry adjustment; the dashed horizontal line marks its pitch. Green circles are within ±25 cents, yellow diamonds are 26–49 cents off and red crosses are at least 50 cents off. Gray points provide pitch context outside scored windows or on unscored beats; gaps indicate no reliable pitch. Song work and warm-ups have no target or grade. Only the numerical beat summaries are saved, not the timeline or recording.

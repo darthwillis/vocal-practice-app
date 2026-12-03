@@ -38,6 +38,13 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", r => { if (!["GET","HEAD"].includes(r.method())) writes.push(r.url()); });
   await syntheticInput(page);
+  // Simulate delayed speakers. When the click is off this clock must not hold up the sing cue.
+  await page.addInitScript(() => {
+    const original = AudioContext.prototype.getOutputTimestamp;
+    AudioContext.prototype.getOutputTimestamp = function () {
+      return window.input ? { contextTime: this.currentTime - .6, performanceTime: performance.now() } : original.call(this);
+    };
+  });
   await page.goto("./");
   await page.getByRole("tab",{name:"Ear training"}).click();
   await page.locator("#card").selectOption("9"); // Mi-Mi-Mi
@@ -52,6 +59,9 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.locator("#review")).toContainText("3 in tune of 3 scored beats");
   await expect(page.locator(".score-window")).toHaveCount(3);
+  const timing = await page.locator(".take-timeline").innerText();
+  expect(Number(timing.match(/visual cue \(solid\) ≈(\d+) ms/)[1])).toBeLessThan(350);
+  expect(timing).toMatch(/first detected pitch \(dotted\) ≈\d+ ms/);
   await page.getByRole("button",{name:"Play correct phrase"}).click();
   expect(await page.evaluate(() => window.references.map(Math.round))).toEqual([131,165,165,165]);
   await page.getByRole("button",{name:"Play my take"}).click();

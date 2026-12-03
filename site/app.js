@@ -22,6 +22,7 @@ const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, sinc
 let section = "warm", cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let phase = "idle", ctx;
+let cueFrame = 0;
 let clickEnabled = false;
 let referenceSound = "piano";
 const opt = () => options[section];
@@ -38,6 +39,7 @@ function stopSound() {
 }
 function discard() {
   generation++;
+  clearCue();
   recording?.cancel(); recording = null; session = null; phase = "idle";
   stopSound(); lastTake = null; $("review").hidden = true; $("review").replaceChildren();
   $("live-beat").textContent = ""; say("");
@@ -161,6 +163,9 @@ function fail(e) {
 function highlight(index) {
   $("score").querySelectorAll("[data-slot]").forEach(el => el.classList.toggle("beating", Number(el.dataset.slot) === index));
 }
+function clearCue() {
+  cancelAnimationFrame(cueFrame); cueFrame = 0; $("beat-guide").hidden = true;
+}
 function tick() {
   updateTimer();
   if (playing === "listen") {
@@ -168,19 +173,34 @@ function tick() {
     movePlayhead((heardTime() - playbackEnd + duration) / duration);
   }
   if (playing && heardTime() >= playbackEnd) { stopSound(); controls(); }
+}
+function paintCue() {
   if (!session || phase === "ready" || phase === "finishing") return;
-  const { count, start, beat, offsets } = session, now = heardTime();
+  const { count, start, beat, offsets } = session;
+  // With no audible clicks there is no output device to wait for. Use the same
+  // render clock as the capture worklet. Otherwise keep visuals with the speakers.
+  const now = isGraded() && clickEnabled ? heardTime() : ctx.currentTime;
   const next = now < start ? "count" : "sing";
   if (next !== phase) {
     phase = next;
-    say(next === "count" ? "Get ready. Sing on the beat after the count-in." : "Recording · sing now."); controls();
+    $("beat-guide").hidden = !isGraded();
+    say(next === "count" ? (isGraded() ? "Get ready · sing on the beat after 4, when the bar reaches the end." : "Get ready to sing.") : "Recording · sing now."); controls();
+    if (next === "sing") session.visualCueSeconds = Math.max(0, ctx.currentTime - start);
     if (next === "sing") $("done").focus({ preventScroll: true });
   }
   const i = Math.floor((now - start) / beat);
-  if (phase === "sing") {
-    $("live-beat").textContent = isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}` : "Phrase complete · press Done") : fmt((now - start) * 1000);
-    highlight(i);
-  } else $("live-beat").textContent = now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${Math.round((start - count) / beat)}`;
+  const text = phase === "sing"
+    ? (isGraded() ? (i < offsets.length ? `Beat ${i + 1} of ${offsets.length}` : "Phrase complete · press Done") : fmt((now - start) * 1000))
+    : now < count ? "Count-in starting…" : `Count in · ${Math.floor((now - count) / beat) + 1} of ${Math.round((start - count) / beat)}`;
+  if ($("live-beat").textContent !== text) {
+    $("live-beat").textContent = text;
+    if (phase === "sing") highlight(i);
+  }
+  if (!$("beat-guide").hidden) {
+    if (i >= 1) $("beat-guide").hidden = true;
+    else $("beat-fill").style.transform = `scaleX(${Math.max(0, Math.min(1, (now-count)/(start-count)))})`;
+  }
+  cueFrame = requestAnimationFrame(paintCue);
 }
 async function begin() {
   discard(); const gen = generation;
@@ -210,20 +230,21 @@ async function begin() {
     recording = capture(stream, start, limit, samples => {
       if (gen !== generation) return;
       recording = null; lastTake = { samples, rate: session.rate };
+      clearCue();
       if (phase === "finishing") finishReview();
       else {
         phase = "ready"; controls(); highlight(-1); $("live-beat").textContent = "";
         say("Recording stopped. Press Done to review your take."); $("done").focus({ preventScroll: true });
       }
     }, e => { if (gen === generation) fail(e); });
-    tick();
+    cueFrame = requestAnimationFrame(paintCue);
   } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
 }
 $("begin").onclick = begin;
 $("cancel").onclick = () => { discard(); draw(); say("Take cancelled. Nothing was saved."); $("begin").focus(); };
 $("done").onclick = () => {
   if (phase === "ready") finishReview();
-  else if (phase === "sing") { phase = "finishing"; stopSound(); controls(); say("Preparing your take…"); recording.finish(); }
+  else if (phase === "sing") { phase = "finishing"; clearCue(); stopSound(); controls(); say("Preparing your take…"); recording.finish(); }
 };
 function feedbackRow({ offset, cents, reason }, i, root) {
   const target = root + offset, status = verdict(cents), delta = semitonesAway(cents);
@@ -252,7 +273,7 @@ function finishReview() {
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
     try { save(section, s.root, results); } catch { stored = false; }
   }
-  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${timelineMarkup(analysis.timeline)}${feedback}`;
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
   $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");
   $("save-wav").onclick = () => {
     const url = URL.createObjectURL(wav(samples, rate));

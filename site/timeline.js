@@ -3,7 +3,7 @@ import { tolerance } from "./pitch.js";
 
 const left = 44, right = 18;
 const round = v => Number(v.toFixed(2));
-export function timelineMarkup({ duration, envelope, points, windows, graded }) {
+export function timelineMarkup({ duration, envelope, points, windows, graded }, visualCueSeconds) {
   const width = Math.max(410, 65 * windows.length + left + right);
   const x = t => round(left + t / duration * (width - left - right));
   const pitches = [...points.filter(p => p.midi !== null).map(p => p.midi), ...windows.map(w => w.target)];
@@ -30,6 +30,11 @@ export function timelineMarkup({ duration, envelope, points, windows, graded }) 
     return `<path d="M${a-3} ${b-3}l6 6m0-6-6 6" fill="none" stroke="#ac3934" stroke-width="2.2"><title>${label}</title></path>`;
   }).join("");
   const bottom = 206, num = envelope.length;
+  const firstPitch = points.find(p => p.midi !== null)?.time;
+  const cueKnown = Number.isFinite(visualCueSeconds) && visualCueSeconds <= duration;
+  const markers = !graded ? "" :
+    (cueKnown ? `<path d="M${x(visualCueSeconds)} 174v32" stroke="#304958" stroke-width="2"><title>Visual sing cue</title></path>` : "") +
+    (firstPitch !== undefined ? `<path d="M${x(firstPitch)} 174v32" stroke="#8b4b28" stroke-width="2" stroke-dasharray="3 2"><title>First detected pitch</title></path>` : "");
   const level = envelope.map((rms, i) => {
     const db = Math.max(-72, Math.min(0, 20 * Math.log10(rms || 1e-8)));
     return `${x(duration*(i+.5)/num)},${round(bottom - (db+72)*.43)}`;
@@ -38,12 +43,14 @@ export function timelineMarkup({ duration, envelope, points, windows, graded }) 
     ${grid}${targets}${marks}
     <text x="5" y="167">Input level · RMS (−72 to 0 dBFS)</text>
     <polygon points="${left},${bottom} ${level} ${width-right},${bottom}" fill="#769488"/>
+    ${markers}
     <path d="M${left} ${bottom}H${width-right}" stroke="#53675e"/>
     ${[0,.25,.5,.75,1].map(f => `<text x="${x(f*duration)}" y="223" text-anchor="${f===1?"end":f===0?"start":"middle"}">${(f*duration).toFixed(1)} s</text>`).join("")}
     <line id="take-cursor" visibility="hidden" y1="20" y2="${bottom}" stroke="#233d38" stroke-width="2"/>
     </svg>`;
   return `<figure class="take-timeline"><figcaption>Take timeline</figcaption><div class="plot-scroll" tabindex="0" role="region" aria-label="Take timeline, scroll horizontally for longer phrases">${chart}</div>
-    ${graded ? `<div class="plot-key"><span><b class="good">●</b> In tune · ±${tolerance}¢</span><span><b class="near">◆</b> Slightly off · 26–49¢</span><span><b class="off">×</b> Off · 50¢ or more</span></div>
+    ${graded ? `<p class="hint">From recording start: visual cue (solid) ${cueKnown ? `≈${Math.round(visualCueSeconds*1000)} ms` : "not observed"} · first detected pitch (dotted) ${firstPitch !== undefined ? `≈${Math.round(firstPitch*1000)} ms` : "not found"}. These mark a screen update and a pitch sample, not a microphone latency measurement.</p>
+    <div class="plot-key"><span><b class="good">●</b> In tune · ±${tolerance}¢</span><span><b class="near">◆</b> Slightly off · 26–49¢</span><span><b class="off">×</b> Off · 50¢ or more</span></div>
     <p class="hint">Each shaded span runs from the first to last analysis frame for that note; its dashed horizontal line is the target. Above is sharp, below is flat. Gray dots are not graded; gaps mean no clear pitch.</p>` :
     `<p class="hint">Gray dots show detected pitch, not a grade. Gaps mean no clear pitch.</p>`}</figure>`;
 }
