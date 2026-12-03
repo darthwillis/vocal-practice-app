@@ -1,5 +1,24 @@
 import { test, expect } from "@playwright/test";
 
+test("tab URLs survive refresh, direct links, keyboard selection and browser history", async ({page}) => {
+  await page.goto("./?practice=1#ear-training");
+  const selected = page.getByRole("tab",{selected:true});
+  await expect(selected).toHaveAccessibleName("Ear training");
+  await page.getByRole("tab",{name:"Technique"}).click();
+  await expect(page).toHaveURL(/\?practice=1#technique$/);
+  await page.reload();
+  await expect(selected).toHaveAccessibleName("Technique");
+  await selected.press("End");
+  await expect(page).toHaveURL(/\?practice=1#song-work$/);
+  await expect(selected).toBeFocused();
+  await selected.click(); // reselecting must not add a duplicate history entry
+  await page.goBack(); await expect(selected).toHaveAccessibleName("Technique");
+  await page.goBack(); await expect(selected).toHaveAccessibleName("Ear training");
+  await page.goForward(); await expect(selected).toHaveAccessibleName("Technique");
+  await page.goto("./#unknown"); await expect(selected).toHaveAccessibleName("Warm-up");
+  await expect(page).toHaveURL(/#warm-up$/);
+});
+
 // Inject a deterministic synthetic microphone, leaving the app's real Web Audio capture,
 // timing, AudioWorklet, playback, analyser and persistence path intact.
 async function syntheticInput(page, midi = 52, gainValue = .2) {

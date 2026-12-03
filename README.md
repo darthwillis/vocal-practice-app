@@ -2,6 +2,8 @@
 
 [Open the vocal practice room](https://darthwillis.github.io/vocal-practice-app/)
 
+Each section has a bookmarkable URL: [Warm-up](https://darthwillis.github.io/vocal-practice-app/#warm-up), [Technique](https://darthwillis.github.io/vocal-practice-app/#technique), [Ear training](https://darthwillis.github.io/vocal-practice-app/#ear-training) and [Song work](https://darthwillis.github.io/vocal-practice-app/#song-work). Refresh restores the tab, not a recording or timer; Back and Forward move between visited tabs.
+
 Pitchbook is a small, browser-based voice notebook. Pick a comfortable Do and octave, listen, then sing **without a live tuner**. Open the same link on a phone, tablet or computer; no sign-in is needed.
 
 All four sections start on **C3** and support root octaves **1–5**. The default reference plays local recordings of a Yamaha C5 grand piano from [Alexander Holm’s Salamander Grand Piano](site/piano-credits.txt). Select **Simple tone** in Setup if you prefer the original sound.

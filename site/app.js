@@ -11,9 +11,16 @@ import { warmPatterns, warmupPlan, warmTakeLimit } from "./warmup.js";
 const $ = id => document.getElementById(id);
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const sections = [
-  ["warm", "Warm-up", "warm"], ["technique", "Technique", "tech"],
-  ["ear", "Ear training", "ear"], ["song", "Song work", "song"]
+  ["warm", "Warm-up", "warm", "#warm-up"], ["technique", "Technique", "tech", "#technique"],
+  ["ear", "Ear training", "ear", "#ear-training"], ["song", "Song work", "song", "#song-work"]
 ];
+function sectionFromUrl() {
+  const match = sections.find(([, , , hash]) => hash === location.hash);
+  if (match) return match[0];
+  const [id, , , hash] = sections[0];
+  history.replaceState(history.state, "", hash);
+  return id;
+}
 const warmups = [
   ["Lip trills", "Let your lips flutter gently as you follow the notes. Leave a beat to breathe between keys."],
   ["Gentle humming", "Hum the notes softly in a comfortable range."],
@@ -27,7 +34,7 @@ const options = Object.fromEntries(sections.map(([id]) => [id, { key: 0, octave:
 Object.assign(options.warm, { warmPattern: 0, beatsPerNote: 1, route: "one", endRoot: 52, finishRoot: 45 });
 const rootChoices = Array.from({ length: 60 }, (_, i) => [24+i, name(24+i)]);
 const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, since: null }]));
-let section = "warm", cards = deck(false), cardPos = 0;
+let section = sectionFromUrl(), cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
 let phase = "idle", ctx;
 let cueFrame = 0, lastPulse = 0;
@@ -71,15 +78,26 @@ $("timer-toggle").onclick = () => { if (timers[section].since === null) timers[s
 $("reset").onclick = () => { timers[section] = { elapsed: 0, since: null }; updateTimer(); };
 $("tabs").innerHTML = sections.map(([id, label, glyph], i) => `<button role="tab" class="tab" id="tab-${id}" aria-controls="section">${icon(glyph)}${label}<span class="num" aria-hidden="true">0${i + 1}</span></button>`).join("");
 function switchTo(id) {
-  if (id !== section) { pauseTimer(); discard(); section = id; }
+  if (id === section) return;
+  pauseTimer(); discard(); section = id;
   draw();
 }
+function selectTab(i) {
+  const [id, , , hash] = sections[i];
+  if (location.hash !== hash) history.pushState(null, "", hash);
+  switchTo(id);
+}
+window.addEventListener("hashchange", () => {
+  const tabFocused = $("tabs").contains(document.activeElement);
+  switchTo(sectionFromUrl());
+  if (tabFocused) $(`tab-${section}`).focus({preventScroll:true});
+});
 sections.forEach(([id], i) => {
   const tab = $(`tab-${id}`);
-  tab.onclick = () => switchTo(id);
+  tab.onclick = () => selectTab(i);
   tab.onkeydown = e => {
     const next = ({ ArrowLeft: (i + 3) % 4, ArrowRight: (i + 1) % 4, Home: 0, End: 3 })[e.key];
-    if (next !== undefined) { e.preventDefault(); const n = sections[next][0]; switchTo(n); $(`tab-${n}`).focus(); }
+    if (next !== undefined) { e.preventDefault(); selectTab(next); $(`tab-${sections[next][0]}`).focus(); }
   };
 });
 
