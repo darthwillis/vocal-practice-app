@@ -2,14 +2,14 @@ import { techniques } from "./music.js";
 
 export const warmPatterns = [
   ["Major triad · 1–3–5–3–1", techniques[1][1]],
-  ["Fifth slide · 1–5–1 (two beats per note)", [0,7,0], 2],
+  ["Fifth slide · 1–5–1", [0,7,0]],
   ["Three-note scale · 1–2–3–2–1", [0,2,4,2,0]],
   ["Five-note scale · 1–2–3–4–5–4–3–2–1", techniques[0][1]],
   ["Descending scale · 5–4–3–2–1", [7,5,4,2,0]]
 ];
 export const warmTakeLimit = 8 * 60;
 
-export function warmupPlan(start, end, finish, path, [, pattern, beatsPerNote = 1], bpm) {
+export function warmupPlan(start, end, finish, path, [, pattern], bpm, beatsPerNote) {
   const direction = Math.sign(end - start);
   if (path === "past" && (!direction || Math.sign(finish - start) !== -direction)) {
     return { error: "For a route past the start, choose a turning root on one side of the starting root and a finishing root on the other." };

@@ -317,6 +317,8 @@ test("guided warm-up transposes during a take and independently mutes the piano 
   });
   await page.goto("./"); await page.getByLabel("Vocal exercise").selectOption({label:"Vee vaa vee"});
   await expect(page.getByLabel("Piano pattern")).toHaveValue("1");
+  await expect(page.getByLabel("Note hold")).toHaveValue("1");
+  await page.getByLabel("Note hold").selectOption("2");
   await page.getByLabel("Ending root").selectOption("49"); await page.getByLabel("Tempo").selectOption("80");
   // Compare scheduled piano attacks on the actual audio clock, not the JS call order.
   const events = () => page.evaluate(() => {
@@ -391,8 +393,25 @@ test("warm-up validates crossing routes, preserves free time, and offers playbac
   await expect(page.getByRole("button",{name:"Start take"})).toBeDisabled();
   await expect(page.locator("#take-hint")).toContainText("over 8 minutes");
   await page.getByLabel("Piano pattern").selectOption("-1");
+  await expect(page.getByLabel("Note hold")).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Play Do"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Start take"})).toBeEnabled();
+});
+test("warm-up note hold survives exercise and pattern changes and controls piano spacing", async ({page}) => {
+  await syntheticInput(page);
+  await page.goto("./"); await page.getByLabel("Note hold").selectOption("2");
+  await page.getByLabel("Vocal exercise").selectOption({label:"Vee vaa vee"});
+  await page.getByLabel("Piano pattern").selectOption("0"); // five-note major triad pattern
+  await expect(page.getByLabel("Note hold")).toHaveValue("2");
+  await page.getByLabel("Tempo").selectOption("120");
+  await page.getByLabel("Ending root").selectOption("49");
+  await page.getByRole("button",{name:"Play warm-up"}).click();
+  await expect.poll(() => page.evaluate(() => window.noteStarts.length)).toBe(19);
+  const times = await page.evaluate(() => {
+    const start = Math.min(...window.noteStarts);
+    return window.noteStarts.map(t => Math.round((t-start)/.5*100)/100).sort((a,b)=>a-b);
+  });
+  expect(times).toEqual([0,0,0,2,4,6,8,10,11,11,11,12,12,12,14,16,18,20,22]);
 });
 test("one-beat warm-up preview puts each chord after the sung pattern and leaves a breath beat", async ({page}) => {
   await syntheticInput(page);
