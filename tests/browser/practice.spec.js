@@ -9,7 +9,7 @@ async function syntheticInput(page, midi = 52, gainValue = .2) {
     const sourceStart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (this.buffer?.duration <= .03) window.clickTimes.push(args[0]);
-      if (this.buffer?.duration === 18 && args.length === 2) {
+      if (args.length === 2 && Math.abs(this.buffer.duration - 18) < .01) {
         const base = 36 + 3 * args[1];
         window.references.push(440 * 2 ** ((base - 69) / 12) * this.playbackRate.value);
       }
