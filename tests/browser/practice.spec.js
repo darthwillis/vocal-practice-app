@@ -71,6 +71,14 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(page.locator("#take-cursor")).toHaveAttribute("visibility","visible");
   const rows = await page.evaluate(() => JSON.parse(localStorage.getItem("pitchbook.practice.v1")));
   expect(Object.keys(rows[0]).sort()).toEqual(["notes","root","section","time"]);
+  const trial = page.getByText("Compare with Pitchy",{exact:true});
+  await trial.click();
+  const comparison = page.getByRole("table",{name:"YIN and Pitchy comparison"});
+  await expect(comparison.locator("tbody tr")).toHaveCount(3);
+  await expect(comparison.locator("tbody tr").first().locator("td").last()).toContainText("E3");
+  await expect(comparison.locator("tbody tr").first().locator("td").last()).toContainText("In tune");
+  await trial.click(); await trial.click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("pitchbook.practice.v1")))).toEqual(rows);
   await page.reload();
   await page.getByRole("button",{name:"Practice log"}).click();
   await expect(page.getByRole("dialog")).toContainText("1 graded take · 3 scored beats");
@@ -235,6 +243,7 @@ test("song take can finish early and replay without receiving a grade or writing
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.getByRole("button",{name:"Play my take"})).toBeVisible();
   await expect(page.getByRole("img",{name:/without pitch grades/})).toBeVisible();
+  await expect(page.getByText("Compare with Pitchy",{exact:true})).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBeNull();
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");

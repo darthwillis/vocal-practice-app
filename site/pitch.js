@@ -74,7 +74,7 @@ function entryDelay(reduced, rate, beat, typical, gate, win) {
   return null;
 }
 
-export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false) {
+export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false, { detect = pitch, fixedEntry } = {}) {
   const step = Math.max(1, Math.floor(rate / (root >= 72 ? 24000 : 12000))), reducedRate = rate / step;
   const reduced = new Float32Array(Math.floor(samples.length / step));
   for (let i = 0; i < reduced.length; i++) {
@@ -103,7 +103,7 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
       const frame = reduced.subarray(start, start + windowSize);
       const loud = rms(frame) >= gate;
       if (loud) audible++;
-      const f = loud ? pitch(frame, reducedRate) : null;
+      const f = loud ? detect(frame, reducedRate) : null;
       if (f !== null) estimates.push(1200 * Math.log2(f / hz(root + offset)));
       if (windows) points.push({ time: (start + windowSize / 2) / reducedRate, midi: f === null ? null : 69 + 12 * Math.log2(f / 440) });
     }
@@ -119,8 +119,9 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
     return { offset, cents: Math.round(center) || 0 };
   }
   let windows = includeTimeline ? [] : null;
-  let notes = offsets.map((o, i) => readBeat(o, i, 0, windows)), entrySeconds = 0;
-  if (notes.length && notes[0].cents === null) {
+  let entrySeconds = fixedEntry ?? 0;
+  let notes = offsets.map((o, i) => readBeat(o, i, entrySeconds, windows));
+  if (fixedEntry === undefined && notes.length && notes[0].cents === null) {
     const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate, windowSize);
     if (entry) {
       const shiftedWindows = includeTimeline ? [] : null;
@@ -147,7 +148,7 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
     const time = (a + windowSize / 2) / reducedRate;
     if (windows.some(w => time >= w.start && time <= w.end)) continue;
     const frame = reduced.subarray(a, a + windowSize);
-    const f = rms(frame) >= gate ? pitch(frame, reducedRate) : null;
+    const f = rms(frame) >= gate ? detect(frame, reducedRate) : null;
     points.push({ time, midi: f === null ? null : 69 + 12 * Math.log2(f / 440), cents: null });
   }
   const rests = offsets.flatMap((o, i) => {

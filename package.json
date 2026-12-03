@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "vendor:pitchy": "esbuild node_modules/pitchy/index.js --bundle --format=esm --minify --outfile=site/vendor/pitchy.js && cp node_modules/pitchy/LICENSE site/vendor/Pitchy-LICENSE && sed -n '/^#### LICENSE/,$p' node_modules/fft.js/README.md > site/vendor/fft-LICENSE",
     "start": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site",
     "test": "node --test tests/*.test.js",
     "test:browser": "playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "1.58.2"
+    "@playwright/test": "1.58.2",
+    "esbuild": "0.27.4",
+    "pitchy": "4.1.0"
   }
 }

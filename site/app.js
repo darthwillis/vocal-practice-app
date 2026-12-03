@@ -281,6 +281,28 @@ function feedbackRow({ offset, cents, reason }, i, root) {
     : `${cents > 0 ? "+" : ""}${cents} ¢`;
   return `<tr><td>${i + 1}</td><td>${degree(offset)} · ${name(target)}</td><td>${cents === null ? "—" : name(target + delta)}</td><td class="${status.replace(" ", "").toLowerCase()}">${status}</td><td>${difference}</td></tr>`;
 }
+function enablePitchyTrial(panel, samples, rate, s, baseline) {
+  const body = panel.querySelector(".comparison-body");
+  let pending = false;
+  panel.ontoggle = async () => {
+    if (!panel.open || pending || body.querySelector("table")) return;
+    pending = true;
+    body.textContent = "Comparing this take on your device…";
+    try {
+      const { comparePitchy } = await import("./pitchy-trial.js");
+      if (!panel.open || !panel.isConnected) return;
+      const other = comparePitchy(samples, rate, s.beat, s.root, s.offsets, baseline.entrySeconds);
+      const show = ({ offset, cents, reason }) => cents === null ? `Unscored · ${reason}` :
+        `${name(s.root + offset + semitonesAway(cents))} · ${cents > 0 ? "+" : ""}${cents} ¢ · ${verdict(cents)}`;
+      const rows = baseline.notes.map((n,i) => n.offset === null ? `<tr><td>${i+1}</td><td>Rest</td><td colspan="2">Not graded</td></tr>` :
+        `<tr><td>${i+1}</td><td>${degree(n.offset)} · ${name(s.root+n.offset)}</td><td>${show(n)}</td><td>${show(other[i])}</td></tr>`);
+      body.innerHTML = `<p class="hint">Same recording, beat windows, and tuning tolerance. Cents are relative to the target, not the detected note. Only YIN is used for the timeline and practice log.</p>
+        <div class="tablewrap"><table aria-label="YIN and Pitchy comparison"><thead><tr><th>Beat</th><th>Target</th><th>YIN</th><th>Pitchy</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+    } catch (e) {
+      body.textContent = `Pitchy comparison unavailable: ${e.message || "could not analyze the take"}. Close and reopen to retry. Your YIN review is unchanged.`;
+    } finally { pending = false; }
+  };
+}
 function finishReview() {
   const s = session;
   phase = "idle"; session = null; stopSound(); controls(); highlight(-1); $("live-beat").textContent = "";
@@ -299,7 +321,9 @@ function finishReview() {
       <p class="hint">Within ±${tolerance} cents counts as in tune (100 cents = one semitone). Each beat is sampled separately, not each syllable; holding a repeated note may fill two beats. Timing and background sound can affect estimates.</p>`;
     try { save(section, s.root, targets); } catch { stored = false; }
   }
-  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
+  const comparison = graded ? '<details id="pitchy-trial"><summary>Compare with Pitchy</summary><div class="comparison-body"></div></details>' : "";
+  $("review").innerHTML = `<p class="eyebrow">Take review</p><h3 class="review-title" tabindex="-1">Listen back</h3><div class="take-buttons"><button id="listen" class="outline">Play my take</button>${graded ? '<button id="correct" class="outline">Play correct phrase</button>' : ""}<button id="save-wav" class="outline">Save WAV</button></div>${comparison}${timelineMarkup(analysis.timeline, s.visualCueSeconds)}${feedback}`;
+  if (graded) enablePitchyTrial($("pitchy-trial"), samples, rate, s, analysis);
   $("review").hidden = false; $("listen").onclick = () => play("listen"); if (graded) $("correct").onclick = () => play("correct");
   $("save-wav").onclick = () => {
     const url = URL.createObjectURL(wav(samples, rate));

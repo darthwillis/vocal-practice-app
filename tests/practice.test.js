@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { techniques, chart, deck, hz, earNotes, reference, metronomeFrame } from "../site/music.js";
 import { grade, gradeTake, verdict } from "../site/pitch.js";
+import { comparePitchy } from "../site/pitchy-trial.js";
 import { summarize } from "../site/log.js";
 import { staff } from "../site/staff.js";
 import { timelineMarkup } from "../site/timeline.js";
@@ -51,6 +52,26 @@ function sing(rate, beat, actual, amplitude = .2) {
     return amplitude * (.6 * Math.sin(phase) + .4 * Math.sin(2 * phase) + .2 * Math.sin(3 * phase));
   });
 }
+test("Pitchy compares the same delayed, quiet take without shifting missing notes or folding octaves", () => {
+  for (const rate of [44100,48000]) {
+    const beat = .75, offsets = [0,2,2,null,0];
+    const phrase = sing(rate,beat,[48.38,null,62,null,47.6],.001);
+    const audio = new Float32Array(phrase.length + Math.round(.49 * rate));
+    audio.set(phrase, audio.length - phrase.length);
+    const yin = gradeTake(audio,rate,beat,48,offsets);
+    assert.ok(yin.entrySeconds > .4);
+    const other = comparePitchy(audio,rate,beat,48,offsets,yin.entrySeconds);
+    for (const notes of [yin.notes,other]) {
+      [38,null,1200,null,-40].forEach((value,i) => {
+        if (value === null) assert.equal(notes[i].cents,null);
+        else assert.ok(notes[i].cents !== null && Math.abs(notes[i].cents-value) < 5);
+      });
+    }
+    let seed = 43;
+    const noise = Float32Array.from({ length: rate }, () => {seed = (Math.imul(seed,1664525) + 1013904223) >>> 0; return seed / 2**32 - .5;});
+    assert.equal(comparePitchy(noise,rate,beat,48,[0],0)[0].cents,null);
+  }
+});
 test("detuning sign, octave errors and repeat slots remain independent at common sample rates", () => {
   for (const rate of [44100,48000]) {
     const actual = [59.55,60.38, null, 64.05, 74];
