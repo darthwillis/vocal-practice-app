@@ -14,7 +14,7 @@ function rms(frame) {
 
 // A target-blind periodicity estimate (YIN). Never fold the answer into the target octave.
 function pitch(frame, rate) {
-  const maxLag = Math.ceil(rate / 48), minLag = Math.floor(rate / 1450);
+  const maxLag = Math.min(Math.ceil(rate / 24), Math.floor(frame.length * .38)), minLag = Math.floor(rate / 2600);
   const length = frame.length - maxLag;
   const norm = new Float64Array(maxLag + 1);
   let sum = 0, first = null, best = null;
@@ -56,8 +56,8 @@ export function verdict(cents) {
 
 // Find a sustained rise within beat one without using the target pitches. Don't
 // relabel beat two as beat one, or shift a continuous voice because it got louder.
-function entryDelay(reduced, rate, beat, typical, gate) {
-  const hop = Math.round(.02 * rate), win = Math.round(.06 * rate);
+function entryDelay(reduced, rate, beat, typical, gate, win) {
+  const hop = Math.round(.02 * rate);
   const last = Math.min(reduced.length - 2 * win, Math.floor(Math.min(.64, beat * .8, beat - .12) * rate));
   if (last < 4 * hop) return null;
   const level = start => rms(reduced.subarray(start, start + hop));
@@ -75,14 +75,14 @@ function entryDelay(reduced, rate, beat, typical, gate) {
 }
 
 export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false) {
-  const step = Math.max(1, Math.floor(rate / 12000)), reducedRate = rate / step;
+  const step = Math.max(1, Math.floor(rate / (root >= 72 ? 24000 : 12000))), reducedRate = rate / step;
   const reduced = new Float32Array(Math.floor(samples.length / step));
   for (let i = 0; i < reduced.length; i++) {
     let total = 0;
     for (let k = 0; k < step; k++) total += samples[i * step + k];
     reduced[i] = total / step;
   }
-  const windowSize = Math.round(reducedRate * 0.06);
+  const windowSize = Math.round(reducedRate * (root < 36 ? .12 : .06));
   // Use typical short-window level rather than the peak (a click or consonant).
   const levels = [];
   for (let i = 0; i + windowSize <= reduced.length; i += windowSize)
@@ -121,7 +121,7 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
   let windows = includeTimeline ? [] : null;
   let notes = offsets.map((o, i) => readBeat(o, i, 0, windows)), entrySeconds = 0;
   if (notes.length && notes[0].cents === null) {
-    const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate);
+    const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate, windowSize);
     if (entry) {
       const shiftedWindows = includeTimeline ? [] : null;
       const aligned = offsets.map((o, i) => readBeat(o, i, entry.seconds, shiftedWindows));

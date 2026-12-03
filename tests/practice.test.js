@@ -23,6 +23,19 @@ test("the needle lands at alternating ends on the beat and keeps time across the
     assert.ok(Math.abs(metronomeFrame(beat + .999).position - metronomeFrame(beat + 1.001).position) < 1e-8);
   }
 });
+test("staff spells minor and compound degrees across octaves and keeps rest slots", () => {
+  const svg = staff(25,[-3,-1,0,2,4,null,12,14]); // D-flat major
+  assert.match(svg,/Treble staff: B♭0, C1, D♭1, E♭1, F1, Rest, D♭2, E♭2/);
+  assert.match(svg,/sounds 3 octaves lower/);
+  assert.equal((staff(83,techniques[4][1]).match(/data-slot=/g) || []).length,33);
+  assert.match(staff(83,[14]),/Treble staff: C♯7/);
+});
+test("pitch grading covers the new extreme registers at normal input rates", () => {
+  for (const rate of [44100,48000]) for (const [root,offset] of [[24,-3],[83,14]]) {
+    const [result] = grade(sing(rate,.5,[root+offset]),rate,.5,root,[offset]);
+    assert.equal(verdict(result.cents),"In tune",`${rate} Hz, MIDI ${root+offset}: ${result.cents}`);
+  }
+});
 test("chart and shuffled deck cover all 27 triples; starting reference is always Do", () => {
   assert.equal(chart.join(" "), "ddd ddr drd drr drm dmr ddm dmd dmm mmm mmd mdm mdd mrd mdr mmr mrm mrr rrr rrd rdr rdd rdm rmd rrm rmr rmm");
   assert.equal(new Set(chart).size, 27);

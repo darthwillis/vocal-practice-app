@@ -4,7 +4,7 @@ import { verdict, semitonesAway } from "./pitch.js";
 const key = "pitchbook.practice.v1";
 const limit = 200;
 const valid = t => t && ["ear", "technique"].includes(t.section) &&
-  Number.isSafeInteger(t.time) && Number.isInteger(t.root) && t.root >= 36 && t.root <= 71 &&
+  Number.isSafeInteger(t.time) && Number.isInteger(t.root) && t.root >= 24 && t.root <= 83 &&
   Array.isArray(t.notes) && t.notes.length > 0 && t.notes.length <= 31 &&
   t.notes.every(n => n && Number.isInteger(n.offset) && n.offset >= -3 && n.offset <= 14 &&
     (n.cents === null || Number.isFinite(n.cents)));

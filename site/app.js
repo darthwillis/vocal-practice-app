@@ -78,11 +78,11 @@ function settings() {
   if (section === "technique") html += select("preset", "Pattern", indexed(techniques.map(t => t[0])), o.preset);
   if (section === "ear") {
     html += select("order", "Practice order", [["chart", "Chart order"], ["shuffle", "Shuffle deck"]], o.order) +
-      select("display", "Read as", [["solfege", "Solfège"], ["staff", "Treble staff"]], o.display) +
       select("card", "Phrase", cards.map((c, i) => [i, `${String(c + 1).padStart(2, "0")} · ${earNotes(c).map(degree).join(" ")}`]), cardPos) +
       `<div class="pager"><button class="small" id="back" aria-label="Previous phrase">←</button><span>${cardPos + 1} of 27</span><button class="small" id="next" aria-label="Next phrase">→</button></div>`;
   }
-  html += `<div class="field-pair">${select("key", "Root / Do", indexed(keys), o.key)}${select("octave", "Octave", [2,3,4].map(v => [v,v]), o.octave)}</div>`;
+  if (isGraded()) html += select("display", "Read as", [["solfege", "Solfège"], ["staff", "Treble staff"]], o.display);
+  html += `<div class="field-pair">${select("key", "Root / Do", indexed(keys), o.key)}${select("octave", "Octave", [1,2,3,4,5].map(v => [v,v]), o.octave)}</div>`;
   html += select("instrument", "Reference sound", [["piano", "Grand piano"], ["tone", "Simple tone"]], referenceSound);
   if (isGraded()) html += select("bpm", "Tempo", [48,60,72,80,90,100,120].map(v => [v, `${v} BPM`]), o.bpm);
   if (section === "technique") html += select("mode", "Reference", [["phrase", "Full phrase"], ["root", "Do only"]], o.mode);
@@ -123,7 +123,7 @@ function draw() {
   if (section === "technique") [title, copy] = [techniques[opt().preset][0], seq().includes(null) ? "Count one silent beat wherever you see Rest, then sing the repeated note. The metronome keeps counting." : "Listen to the reference, use the four-beat count-in, then sing one note on each highlighted beat."];
   if (section === "ear") [title, copy] = [`Phrase ${String(cards[cardPos] + 1).padStart(2, "0")}`, "Hear Do, then imagine all three notes during the count-in. Sing one per beat. No pitch hints until you press Done."];
   $("exercise-name").textContent = title; $("instruction").textContent = copy;
-  $("score").innerHTML = isGraded() ? (section === "ear" && opt().display === "staff" ? staff(root(), seq()) :
+  $("score").innerHTML = isGraded() ? (opt().display === "staff" ? staff(root(), seq()) :
     `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => s === null ? `<li data-slot="${i}" class="rest" title="One beat of rest">Rest</li>` : `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
   $("take-hint").textContent = isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
@@ -139,19 +139,22 @@ function controls() {
   if ($("correct")) $("correct").textContent = playing === "correct" ? "Stop reference" : "Play correct phrase";
   if ($("listen")) $("listen").textContent = playing === "listen" ? "Stop my take" : "Play my take";
 }
-function playReference(notes = reference(section, opt().mode, seq())) {
+function playReference(notes = reference(section, opt().mode, seq()), forTake = false) {
   const beat = 60 / opt().bpm, start = ctx.currentTime + .045;
   const end = tones(root(), notes, beat, start, referenceSound);
-  if (notes.length > 1) {
-    function paintReference() {
-      const now = heardTime();
-      if (now >= end) { clearCue(); return; }
-      paintMeter((now - start) / beat, "Listen");
-      cueFrame = requestAnimationFrame(paintReference);
-    }
-    paintReference();
+  // An odd number of beats ends at the right edge. Let the needle travel home in silence.
+  const home = end + (notes.length % 2) * beat;
+  const timing = { end, home, renderHome: null };
+  function paintReference() {
+    const now = timing.renderHome === null ? heardTime() : home + ctx.currentTime - timing.renderHome;
+    if (forTake && session && cueTime() >= session.count) { paintCue(); return; }
+    if (now < home) paintMeter((now - start) / beat, now < end ? "Listen" : "Return");
+    else if (forTake) paintMeter(-1, "Ready");
+    else { clearCue(); return; }
+    cueFrame = requestAnimationFrame(paintReference);
   }
-  return end;
+  paintReference();
+  return timing;
 }
 async function play(which) {
   const same = playing === which;
@@ -162,7 +165,7 @@ async function play(which) {
     if (which !== "listen") await prepareSound(referenceSound);
     if (gen !== generation) return;
     playing = which;
-    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : playReference(which === "correct" ? seq() : undefined);
+    playbackEnd = which === "listen" ? replay(lastTake.samples, lastTake.rate) : playReference(which === "correct" ? seq() : undefined).home;
     controls();
   } catch (e) { if (gen === generation) { stopSound(); controls(); say(e.message || "Playback failed.", true); } }
 }
@@ -195,16 +198,18 @@ function tick() {
   }
   if (playing && heardTime() >= playbackEnd) { stopSound(); controls(); }
 }
-function paintCue() {
-  if (!session || phase === "ready" || phase === "finishing") return;
-  const { count, start, beat, offsets } = session;
+function cueTime() {
   // With no audible clicks there is no output device to wait for. Use the same
   // render clock as the capture worklet. Otherwise keep visuals with the speakers.
-  const now = isGraded() && clickEnabled ? heardTime() : ctx.currentTime;
+  return isGraded() && clickEnabled ? heardTime() : ctx.currentTime;
+}
+function paintCue() {
+  if (!session || phase === "ready" || phase === "finishing") return;
+  const { count, start, beat, offsets } = session, now = cueTime();
   const next = now < start ? "count" : "sing";
   if (next !== phase) {
     phase = next;
-    say(next === "count" ? (isGraded() ? "Count 1–2–3–4. Start singing on the next 1." : "Get ready to sing.") : "Recording · sing now."); controls();
+    say(next === "count" ? "Count 1–2–3–4. Start singing on the next 1." : "Recording · sing now."); controls();
     if (next === "sing") session.visualCueSeconds = Math.max(0, ctx.currentTime - start);
     if (next === "sing") $("done").focus({ preventScroll: true });
   }
@@ -216,10 +221,8 @@ function paintCue() {
     $("live-beat").textContent = text;
     if (phase === "sing") highlight(i);
   }
-  if (isGraded()) {
-    if (i < offsets.length) paintMeter((now - count) / beat, next === "count" ? "Count in" : "Sing");
-    else if (lastPulse) paintMeter();
-  }
+  if (next === "count" || (isGraded() && i < offsets.length)) paintMeter((now - count) / beat, next === "count" ? "Count in" : "Sing");
+  else if (lastPulse) paintMeter();
   cueFrame = requestAnimationFrame(paintCue);
 }
 async function begin() {
@@ -232,19 +235,21 @@ async function begin() {
     // Opening the microphone can switch the device's audio route. Finish the
     // reference in playback-only mode, just like Play phrase, before that switch.
     await prepareSound(referenceSound); if (gen !== generation) return;
-    const referenceEnd = playReference();
-    while (gen === generation && heardTime() < referenceEnd) {
+    const timing = playReference(undefined, true);
+    while (gen === generation && heardTime() < timing.end) {
       if (ctx.state !== "running") throw new Error("Reference playback was interrupted. Start the take again.");
       await new Promise(resolve => setTimeout(resolve, 40));
     }
     if (gen !== generation) return;
-    clearCue();
+    // Keep the silent return on its original clock even if opening the mic changes output latency.
+    timing.renderHome = timing.home + Math.max(0, ctx.currentTime - heardTime());
     phase = "permission"; say("Opening microphone. The count-in starts when it’s ready.");
     stream = await microphone();
     if (gen === generation && ctx.state !== "running") await ctx.resume();
     if (gen !== generation) { stream.getTracks().forEach(t => t.stop()); return; }
-    const beat = 60 / opt().bpm, offsets = seq(), count = ctx.currentTime + .12;
-    const start = count + beat * (isGraded() ? 4 : 2);
+    const beat = 60 / opt().bpm, offsets = seq();
+    const count = Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime()));
+    const start = count + beat * 4;
     if (isGraded() && clickEnabled) metronome(count, beat, 4 + offsets.length);
     session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root() };
     const limit = isGraded() ? (offsets.length + 1) * beat : 120;
@@ -258,7 +263,6 @@ async function begin() {
         say("Recording stopped. Press Done to review your take."); $("done").focus({ preventScroll: true });
       }
     }, e => { if (gen === generation) fail(e); });
-    cueFrame = requestAnimationFrame(paintCue);
   } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
 }
 $("begin").onclick = begin;

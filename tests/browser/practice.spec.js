@@ -171,7 +171,7 @@ test("Start take plays the phrase before touching the mic; cancel and slow permi
   await expect(page.locator(".beat-count .on")).toHaveCount(0);
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
 });
-test("the metronome stays in place, swings with the phrase, and stays parked for Do", async ({ page }) => {
+test("phrase and Do previews both swing home without a position reset", async ({ page }) => {
   await page.goto("./");
   await page.getByRole("tab",{name:"Technique"}).click();
   const guide = page.locator("#beat-guide"), pulse = guide.locator(".on");
@@ -187,10 +187,31 @@ test("the metronome stays in place, swings with the phrase, and stays parked for
   await page.getByLabel("Reference",{exact:true}).selectOption("root");
   await page.getByRole("button",{name:"Play Do"}).click();
   await expect(page.getByRole("button",{name:"Stop playback"})).toBeVisible();
-  await expect(pulse).toHaveCount(0);
-  await expect(page.locator("#beat-needle")).toHaveCSS("transform","matrix(1, 0, 0, 1, 0, 0)");
+  await expect(pulse).toHaveText("1");
+  await expect(page.locator("#beat-caption")).toContainText("Return");
+  await expect(pulse).toHaveText("2");
   await expect(page.getByRole("button",{name:"Play Do"})).toBeVisible();
+  await expect(pulse).toHaveCount(0);
   expect(await layout()).toEqual(box);
+});
+test("Technique switches notation and stores takes for octave 1 and 5", async ({page}) => {
+  await syntheticInput(page,72);
+  await page.goto("./"); await page.getByRole("tab",{name:"Technique"}).click();
+  await page.getByLabel("Pattern").selectOption("4");
+  await page.getByLabel("Read as").selectOption("staff");
+  await page.getByLabel("Octave",{exact:true}).selectOption("1");
+  await expect(page.locator(".staff [data-slot]")).toHaveCount(33);
+  await expect(page.locator(".staff [data-slot] title").filter({hasText:"One beat of rest"})).toHaveCount(3);
+  await page.getByLabel("Read as").selectOption("solfege");
+  await expect(page.locator(".chips .rest")).toHaveCount(3);
+  const roots = await page.evaluate(async () => {
+    const {save} = await import("./log.js");
+    for (const root of [24,83,48]) save("technique",root,[{offset:0,cents:1}]);
+    return JSON.parse(localStorage.getItem("pitchbook.practice.v1")).map(t=>t.root);
+  });
+  expect(roots).toEqual([24,83,48]);
+  await page.getByLabel("Octave",{exact:true}).selectOption("5");
+  await expect(page.locator("#score")).toContainText("Do = C5");
 });
 test("combined phrase previews leave exactly one rest beat at each repeated syllable", async ({page}) => {
   await syntheticInput(page);
