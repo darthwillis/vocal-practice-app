@@ -303,8 +303,20 @@ test("combined phrase previews leave exactly one rest beat at each repeated syll
 });
 test("guided warm-up transposes during a take and independently mutes the piano on replay", async ({page}) => {
   await syntheticInput(page,48,0); // silent mic: any signal during replay must be the piano
+  await page.addInitScript(() => {
+    const starts = new WeakMap(), play = AudioBufferSourceNode.prototype.start, stop = AudioBufferSourceNode.prototype.stop;
+    window.pianoDurations = [];
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (args.length === 2) starts.set(this,args[0]);
+      return play.apply(this,args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      if (starts.has(this) && args.length === 1) window.pianoDurations.push(args[0] - starts.get(this));
+      return stop.apply(this,args);
+    };
+  });
   await page.goto("./"); await page.getByLabel("Vocal exercise").selectOption({label:"Vee vaa vee"});
-  await page.getByLabel("Piano pattern").selectOption("1");
+  await expect(page.getByLabel("Piano pattern")).toHaveValue("1");
   await page.getByLabel("Ending root").selectOption("49"); await page.getByLabel("Tempo").selectOption("80");
   // Compare scheduled piano attacks on the actual audio clock, not the JS call order.
   const events = () => page.evaluate(() => {
@@ -312,10 +324,11 @@ test("guided warm-up transposes during a take and independently mutes the piano 
     return window.references.map((f,i)=>[Math.round((window.noteStarts[i]-first)/.75*2)/2,Math.round(f)])
       .sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
   });
-  const expected = [[0,131],[0,165],[0,196],[2,131],[3,196],[4,131],
-    [5,131],[5,165],[5,196],[5.5,139],[5.5,175],[5.5,208],[7,139],[8,208],[9,139]];
+  const expected = [[0,131],[0,165],[0,196],[2,131],[4,196],[6,131],
+    [7,131],[7,165],[7,196],[8,139],[8,175],[8,208],[10,139],[12,208],[14,139]];
   await page.getByRole("button",{name:"Play warm-up"}).click();
   await expect.poll(events).toEqual(expected);
+  expect(await page.evaluate(() => window.pianoDurations.filter(t => Math.abs(t-1.5) < .001))).toHaveLength(6);
   expect(await page.evaluate(() => window.input)).toBeUndefined();
   await page.getByRole("button",{name:"Stop playback"}).click();
   await page.evaluate(() => { window.references=[]; window.noteStarts=[]; });
@@ -380,6 +393,18 @@ test("warm-up validates crossing routes, preserves free time, and offers playbac
   await page.getByLabel("Piano pattern").selectOption("-1");
   await expect(page.getByRole("button",{name:"Play Do"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Start take"})).toBeEnabled();
+});
+test("one-beat warm-up preview puts each chord after the sung pattern and leaves a breath beat", async ({page}) => {
+  await syntheticInput(page);
+  await page.goto("./"); await page.getByLabel("Piano pattern").selectOption("2"); // Do-Re-Mi-Re-Do
+  await page.getByLabel("Ending root").selectOption("47"); await page.getByLabel("Tempo").selectOption("120");
+  await page.getByRole("button",{name:"Play warm-up"}).click();
+  await expect.poll(() => page.evaluate(() => window.noteStarts.length)).toBe(19);
+  const beats = await page.evaluate(() => {
+    const start = Math.min(...window.noteStarts);
+    return window.noteStarts.map(t => Math.round((t-start)/.5*100)/100).sort((a,b)=>a-b);
+  });
+  expect(beats).toEqual([0,0,0,2,3,4,5,6,7,7,7,8,8,8,10,11,12,13,14]);
 });
 test("finishing a warm-up early replays only the recorded portion of its route", async ({page}) => {
   await syntheticInput(page,48);

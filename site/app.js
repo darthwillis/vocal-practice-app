@@ -20,7 +20,7 @@ const warmups = [
   ["Straw · in air", "Voice gently through the straw as you follow the pitches."],
   ["Straw · in water", "Use your teacher’s straw-in-water setup. Keep the bubbles gentle and even; pause to breathe between keys."],
   ["Nya nya nya", "Use a light “nya” on each note."],
-  ["Vee vaa vee", "Try vee–vaa–vee on the fifth pattern. If it’s part of your lesson, open your arms comfortably on “vaa”."],
+  ["Vee vaa vee", "On the fifth slide, hold vee–vaa–vee for two beats each. If it’s part of your lesson, open your arms comfortably on “vaa”.", 1],
   ["Open warm-up", "Use your own syllable or exercise. Choose a piano pattern or select Free time for a starting note only."]
 ];
 const options = Object.fromEntries(sections.map(([id]) => [id, { key: 0, octave: 3, bpm: 80, preset: 0, warmup: 0, mode: "phrase", order: "chart", display: "solfege" }]));
@@ -112,6 +112,7 @@ function changeSetting(id, value) {
   if (id === "card") cardPos = Number(value);
   else {
     opt()[id] = typeof opt()[id] === "number" ? Number(value) : value;
+    if (id === "warmup" && warmups[opt().warmup][2] !== undefined) opt().warmPattern = warmups[opt().warmup][2];
     if (id === "order") { cards = deck(value === "shuffle"); cardPos = 0; }
   }
   draw(); $(id)?.focus();
@@ -132,7 +133,7 @@ function stepCard(step) {
 }
 function draw() {
   const o = opt();
-  warmRun = section === "warm" && o.warmPattern >= 0 ? warmupPlan(root(),o.endRoot,o.finishRoot,o.route,warmPatterns[o.warmPattern][1],o.bpm) : null;
+  warmRun = section === "warm" && o.warmPattern >= 0 ? warmupPlan(root(),o.endRoot,o.finishRoot,o.route,warmPatterns[o.warmPattern],o.bpm) : null;
   const n = sections.findIndex(s => s[0] === section);
   sections.forEach(([id]) => { const t = $(`tab-${id}`); t.setAttribute("aria-selected", String(id === section)); t.tabIndex = id === section ? 0 : -1; });
   $("section").setAttribute("aria-labelledby", `tab-${section}`);
@@ -148,7 +149,7 @@ function draw() {
   $("score").innerHTML = warmRun ? (warmRun.error ? `<p>${warmRun.error}</p>` :
     `<span class="eyebrow">Piano accompaniment · ${name(root())} → ${name(o.endRoot)}${o.route === "one" ? "" : ` → ${name(warmRun.roots.at(-1))}`}</span>
     <ol class="chips">${warmRun.pattern.map((n,i)=>`<li data-slot="${i}">${degree(n)}</li>`).join("")}</ol>
-    <p class="hint">${warmRun.roots.length} ${warmRun.roots.length === 1 ? "pass" : "passes"} · ${fmt(Math.ceil(warmRun.duration)*1000)} · sung range ${name(warmRun.low)}–${name(warmRun.high)} · between keys: two chord cues on 1-and, then one breath beat</p>`) : isGraded() ? (opt().display === "staff" ? staff(root(), seq()) :
+    <p class="hint">${warmRun.roots.length} ${warmRun.roots.length === 1 ? "pass" : "passes"} · ${fmt(Math.ceil(warmRun.duration)*1000)} · sung range ${name(warmRun.low)}–${name(warmRun.high)}. ${warmRun.beatsPerNote === 2 ? "Two beats per note. Between keys, hold the last Do through the old chord on 6; hear the new chord on 7, breathe on 8." : "One beat per note. Between keys: old chord, new chord, breathe — one beat each."}</p>`) : isGraded() ? (opt().display === "staff" ? staff(root(), seq()) :
     `<span class="eyebrow">Sing in order · Do = ${name(root())}</span><ol class="chips">${seq().map((s, i) => s === null ? `<li data-slot="${i}" class="rest" title="One beat of rest">Rest</li>` : `<li data-slot="${i}" title="${name(root() + s)}">${degree(s)}${s >= 12 ? "↑" : ""}${s < 0 ? "↓" : ""}</li>`).join("")}</ol>`) :
     `<div class="open-score"><div><span class="eyebrow">Reference tone</span><strong>Do · ${name(root())}</strong></div><svg viewBox="0 0 200 50" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 25h23c5 0 7-20 12-20s8 40 14 40 8-36 14-36 8 31 14 31 7-24 13-24 7 15 13 15 7-9 13-9 7 3 14 3h70" stroke-width="2.6"/><path d="M0 25h200" opacity=".28" stroke-dasharray="2 4"/></svg></div>`;
   $("take-hint").textContent = warmRun ? (warmRun.duration > warmTakeLimit ? "This route is over 8 minutes. Play it without recording, or shorten the route to record a take." : "Play without a microphone, or wear headphones and start a take to sing with the piano after the count-in. Use Done to finish early. Only your mic is recorded.") : isGraded() ? "The optional metronome clicks through the count-in and singing beats. Headphones keep the clicks out of your microphone." : "Play Do to practice without recording, or start a take for a private listen-back (up to 2 minutes).";
@@ -249,14 +250,17 @@ function tick() {
 }
 function warmProgress(plan, elapsed) {
   const i = Math.floor(elapsed / plan.beat);
-  if (i >= plan.notes.length) return;
-  const pass = Math.max(0,plan.passStarts.findLastIndex(b => b <= i)), slot = i - plan.passStarts[pass];
+  if (i >= plan.totalBeats) return;
+  const pass = Math.max(0,plan.passStarts.findLastIndex(b => b <= i)), beatInPass = i - plan.passStarts[pass];
+  const slot = Math.floor(beatInPass / plan.beatsPerNote);
+  const singing = slot >= 0 && slot < plan.pattern.length;
+  const oldChord = pass < plan.roots.length - 1 && beatInPass === plan.oldChordBeat;
   const text = i < 0 ? (i < -1 ? `Starting chord · ${name(plan.start)}` : "Breathe · sing on the next beat") :
-    slot === plan.pattern.length ? `Chord cue · ${name(plan.roots[pass])} → ${name(plan.roots[pass+1])}` :
-    slot > plan.pattern.length ? `Breathe · next Do ${name(plan.roots[pass+1])}` :
-    `Key ${pass+1} of ${plan.roots.length} · Do ${name(plan.roots[pass])} · ${degree(plan.pattern[slot])}`;
+    singing ? `Key ${pass+1} of ${plan.roots.length} · Do ${name(plan.roots[pass])} · ${degree(plan.pattern[slot])}${oldChord ? " · Hold through chord" : ""}` :
+    oldChord ? `Current chord · ${name(plan.roots[pass])}` :
+    beatInPass === plan.oldChordBeat + 1 ? `Next chord · ${name(plan.roots[pass+1])}` : `Breathe · next Do ${name(plan.roots[pass+1])}`;
   if ($("live-beat").textContent !== text) {
-    $("live-beat").textContent = text; highlight(slot);
+    $("live-beat").textContent = text; highlight(singing ? slot : -1);
   }
 }
 function cueTime() {
@@ -384,9 +388,9 @@ function warmNoteCheck(samples, rate, plan) {
   function showPass() {
     const pass = Number($("check-pass").value), root = plan.roots[pass];
     const start = plan.passStarts[pass], frame = beat => Math.round(beat * plan.beat * rate);
-    const offsets = plan.pattern.filter((_,i) => frame(start+i) < samples.length);
-    const audio = samples.subarray(frame(start),frame(start+offsets.length));
-    const { notes } = gradeTake(audio,rate,plan.beat,root,offsets,false,{ fixedEntry:0 });
+    const offsets = plan.pattern.filter((_,i) => frame(start+i*plan.beatsPerNote) < samples.length);
+    const audio = samples.subarray(frame(start),frame(start+offsets.length*plan.beatsPerNote));
+    const { notes } = gradeTake(audio,rate,plan.beat*plan.beatsPerNote,root,offsets,false,{ fixedEntry:0 });
     $("warm-check-result").innerHTML = `<table aria-label="Sustained notes in selected key"><thead><tr><th>Note</th><th>Target</th><th>Detected</th><th>Pitch</th><th>Difference</th></tr></thead><tbody>${notes.map((n,i)=>feedbackRow(n,i,root)).join("")}</tbody></table>`;
   }
   panel.ontoggle = () => { if (panel.isConnected && panel.open && !$("warm-check-result").firstChild) showPass(); };
