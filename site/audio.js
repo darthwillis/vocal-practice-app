@@ -89,7 +89,7 @@ export function tones(root, offsets, beat, when, sound, output = ctx.destination
         source.loop = true; source.loopStart = 2 * index + 1.5; source.loopEnd = 2 * index + 1.98;
       }
       gain.gain.setValueAtTime(.48 * volume, start);
-      gain.gain.setValueAtTime(.48 * volume, end - .05);
+      gain.gain.setValueAtTime(.48 * volume, Math.max(start,end - .05));
       gain.gain.linearRampToValueAtTime(0, end);
       source.connect(gain).connect(output); track(source, gain);
       source.start(start, 2 * index); source.stop(Math.min(end, until));
@@ -136,12 +136,12 @@ export function metronome(when, beat, beats) {
     tap.buffer = buffer; tap.connect(ctx.destination); track(tap); tap.start(when + i * beat);
   }
 }
-export function replay(samples, rate, when = ctx.currentTime) {
+export function replay(samples, rate, when = ctx.currentTime, loop = false) {
   const buffer = ctx.createBuffer(1, samples.length, rate);
   buffer.copyToChannel(samples, 0);
   const source = ctx.createBufferSource();
-  source.buffer = buffer; source.connect(ctx.destination); track(source); source.start(when);
-  return when + buffer.duration;
+  source.buffer = buffer; source.loop = loop; source.connect(ctx.destination); track(source); source.start(when);
+  return loop ? Infinity : when + buffer.duration;
 }
 export function capture({ stream, release }, start, maxSeconds, onFinish, onError) {
   const source = ctx.createMediaStreamSource(stream);

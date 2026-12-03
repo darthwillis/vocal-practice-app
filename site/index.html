@@ -29,6 +29,16 @@
         <article class="card stage"><div class="stage-head"><span class="eyebrow">On the stand</span><span class="badge" id="grade-mode"></span></div>
           <h3 id="exercise-name"></h3><p id="instruction" class="copy"></p>
           <div class="score" id="score"></div>
+          <section id="song-clip" hidden aria-labelledby="clip-title">
+            <h4 id="clip-title">Imported vocal excerpt</h4>
+            <p class="hint" id="clip-name"></p>
+            <div id="clip-wave"></div>
+            <div class="field-pair"><label>Vocal start (s)<input id="clip-start" type="number" min="0" step=".01"></label>
+            <label>Vocal end (s)<input id="clip-end" type="number" min="0" step=".01"></label></div>
+            <label class="playback-mix"><input id="clip-fit" type="checkbox"> Fit MIDI timing to excerpt length</label>
+            <div class="take-buttons"><button id="play-clip" class="outline">Play vocal excerpt</button><button id="review-clip" class="outline">Review selected excerpt</button><button id="last-retry" class="outline" hidden>Review last recorded retry</button><button id="remove-clip" class="outline">Remove vocal</button></div>
+            <p class="hint">Drag the shaded region or enter times to match the phrase. Keep it under two minutes. Use a solo vocal, not a full mix.</p>
+          </section>
           <div id="beat-guide" aria-hidden="true">
             <div class="beat-header"><span class="eyebrow" id="beat-caption">Visual metronome</span><div class="beat-count"><span>1</span><span>2</span><span>3</span><span>4</span></div></div>
             <div class="beat-rail"><div id="beat-needle"></div></div>

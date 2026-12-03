@@ -74,7 +74,7 @@ function entryDelay(reduced, rate, beat, typical, gate, win) {
   return null;
 }
 
-export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false, { detect = pitch, fixedEntry } = {}) {
+export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTimeline = false, { detect = pitch, fixedEntry, spans } = {}) {
   const step = Math.max(1, Math.floor(rate / (root >= 72 ? 24000 : 12000))), reducedRate = rate / step;
   const reduced = new Float32Array(Math.floor(samples.length / step));
   for (let i = 0; i < reduced.length; i++) {
@@ -94,11 +94,13 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
     if (offset === null) return { offset, cents: null };
     const estimates = [];
     const points = [];
+    const on=(spans?.[index].start ?? index*beatSeconds)+shift, length=spans?.[index].duration ?? beatSeconds;
     let available = 0, audible = 0;
     for (let j = 0; j < 9; j++) {
-      const center = ((index + 0.18 + j * 0.08) * beatSeconds + shift) * reducedRate;
+      const center = (on + (0.18 + j * 0.08) * length) * reducedRate;
       const start = Math.round(center - windowSize / 2);
       if (start < 0 || start + windowSize > reduced.length) continue;
+      if (spans && (start < on*reducedRate-1 || start+windowSize > (on+length)*reducedRate+1)) continue;
       available++;
       const frame = reduced.subarray(start, start + windowSize);
       const loud = rms(frame) >= gate;
@@ -122,7 +124,7 @@ export function gradeTake(samples, rate, beatSeconds, root, offsets, includeTime
   let entrySeconds = fixedEntry ?? 0;
   let notes = offsets.map((o, i) => readBeat(o, i, entrySeconds, windows));
   if (fixedEntry === undefined && notes.length && notes[0].cents === null) {
-    const entry = entryDelay(reduced, reducedRate, beatSeconds, typical, gate, windowSize);
+    const entry = entryDelay(spans ? reduced.subarray(Math.round(spans[0].start*reducedRate)) : reduced, reducedRate, spans?.[0].duration ?? beatSeconds, typical, gate, windowSize);
     if (entry) {
       const shiftedWindows = includeTimeline ? [] : null;
       const aligned = offsets.map((o, i) => readBeat(o, i, entry.seconds, shiftedWindows));

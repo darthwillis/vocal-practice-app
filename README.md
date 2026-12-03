@@ -13,7 +13,7 @@ All four sections start on **C3** and support root octaves **1–5**. The defaul
 | Warm-up | Sing along with a transposing piano pattern, with or without recording. Optionally check sustained pitches after a guided take; open/free-time warm-ups have no target score. |
 | Technique | Read all eight movable-Do patterns in solfège or on a treble staff, with rests and octave shifts marked. Choose a full phrase or Do-only cue. |
 | Ear training & sight singing | Read 27 Do/Re/Mi triples in chart order or a shuffled deck, as solfège or on a treble staff. **Only Do** sounds before you sing. From review, **Next phrase & start take** advances in the selected order and plays Do for the next attempt; after the last card, the button explicitly offers to restart the deck. |
-| Song work | Practice a passage in free time. Record and replay up to two minutes without pretending to grade an unknown melody. |
+| Song work | Import a MIDI melody, loop selected bars on piano, and compare a recorded retry or imported solo vocal with that passage. Without a reference, listen back without a grade. |
 
 In **Major & minor sequence** and **Thirds round trip**, consecutive identical syllables at pattern joins are separated by one beat of rest. Sing both notes (for example, **Do · Rest · Do**). The reference leaves that beat silent, the metronome keeps counting, and the rest does not affect your score or practice log.
 
@@ -37,11 +37,20 @@ Standalone **Play Do** and **Play phrase** previews still swing back to the left
 
 ### Reading feedback
 
+#### Practicing a song with MIDI
+
+1. In **Song work → Import MIDI reference**, choose a local Standard MIDI file (`.mid` or `.midi`, format 0/1, beat-based timing, up to 1 MiB). **Reference track** shows track names or instrument names and MIDI channel. The initial suggestion is a non-percussion, single-note part if available; audition it to confirm. Instruments are rendered on the local practice piano, not with the arrangement’s original synthesizers.
+2. Choose **Start bar** and **End bar** (inclusive), **Transpose target** and **Practice speed**. **Play MIDI phrase** auditions the selection; **Loop phrase playback** repeats it. Tempo and meter changes and rests are retained. The transpose setting changes both playback and grading. Percussion or chordal passages are not sung targets. Work in sections of at most 120 seconds and 256 notes.
+3. **Start take** gives the first melody pitch on beat one of a four-quarter-note count-in. Sing the phrase from the next one; review after Done. Or use **Import vocal take** for a solo recording (browser-supported WAV/MP3/M4A etc., at most 50 MiB and eight minutes). Drag the shaded waveform region or set the vocal start/end in seconds. **Play vocal excerpt** lets you hear or loop that selection before comparing. The song and recording can have different start times.
+4. **Review selected excerpt** compares only that portion with the MIDI bars. By default notes follow the selected practice speed; **Fit MIDI timing to excerpt length** stretches or compresses the reference timing uniformly without changing pitch. The target piano and review use the same transposition. The table locates each note by bar, and silence, very short notes and unclear pitch can be unscored. This is phrase-level rhythmic alignment, not an automatic match for arbitrary rubato or missing verses. Narrow the bars and vocal selection to isolate a problem. The original imported vocal remains available when you record a retry; you can return to the latest recorded retry for the same target.
+
+All MIDI and vocal reads, decoding, waveform regions and comparisons happen locally; no files or song scores go into the practice log. Reloading clears imports and retries. This milestone uses MIDI as the source of target notes: it does not yet transcribe or grade against a reference vocal/piano audio file. Files without a MIDI target can still be recorded/imported, excerpted and replayed without a pitch grade. Local dependencies: [@tonejs/midi](https://github.com/Tonejs/Midi) and [WaveSurfer Regions](https://wavesurfer.xyz/examples/?regions.js); notices are in `site/vendor/`.
+
 In the review tables and practice log, green marks in-tune results, blue means low or narrow, and amber means high or wide. A different note or octave (or a reversed interval) is red; the difference column still indicates which direction you went. Gray marks unscored beats and ungraded rests, not pitch errors. The labels and signed differences remain readable without color.
 
 On a graded take, open **Compare with Pitchy** after **Done & review** to see Pitchy and YIN side by side for each beat. Both use the same recorded samples, final beat alignment, volume gate and grading rules. Pitchy uses the McLeod Pitch Method; the trial rejects low-clarity frames. Neither detector is ground truth. The timeline and the one saved log entry still use YIN. Pitchy runs only when requested, on-device, from a bundled copy of [Pitchy](https://github.com/ianprime0509/pitchy) and FFT.js (licenses in `site/vendor/`).
 
-After **Done & review**, the take timeline shows the recorded input level and detected pitches from start to stop. Play your take to follow the cursor. In Technique and Ear training, vertical boundaries mark the first and last analysis frames for each target, including any entry adjustment; the dashed horizontal line marks its pitch. Green circles are within ±25 cents, yellow diamonds are 26–49 cents off and red crosses are at least 50 cents off. Gray points provide pitch context outside scored windows or on unscored beats; gaps indicate no reliable pitch. Song work and free-time warm-ups have no targets. Guided warm-up pitch checks appear in a separate per-key table. Only Technique and Ear training summaries are saved, not the timeline or recording.
+After **Done & review**, the take timeline shows the recorded input level and detected pitches from start to stop. Play your take to follow the cursor. On a graded phrase, vertical boundaries mark the first and last analysis frames for each target, including any entry adjustment; the dashed horizontal line marks its pitch. Green circles are within ±25 cents, yellow diamonds are 26–49 cents off and red crosses are at least 50 cents off. Gray points provide pitch context outside scored windows or on unscored beats; gaps indicate no reliable pitch. Without a MIDI reference, song takes have no target; **Use as vocal source** lets you keep the recorded audio in the phrase selector and add a reference later. Guided warm-up pitch checks appear in a separate per-key table. Only Technique and Ear training summaries are saved, not the timeline or recording.
 
 100 cents is one semitone; within ±25 cents counts as in tune. The estimator looks for a stable, periodic pitch in several windows in the middle of each scheduled beat. Silence, weak input and inconsistent pitch can be **unscored** rather than counted as mistakes. Missing a beat doesn't shift the rest of the phrase. Beat slots can measure pitch across repeated notes but cannot tell a held note from two separately articulated ones. The app expects one voice, not accompaniment, and does not transcribe freely timed singing. Use headphones and a quiet room; Bluetooth latency, microphone processing, vibrato and other pitched sound can affect the result.
 
@@ -63,7 +72,7 @@ In **Practice log**, the title, **Close** button and graded-take summary stay vi
 
 ### Run or test locally
 
-The deployable app is entirely in `site/`; no build is needed. To regenerate the checked-in Pitchy bundle and license notices, run `npm ci && npm run vendor:pitchy`.
+The deployable app is entirely in `site/`; no build is needed. To regenerate the checked-in bundles and license notices, run `npm ci` followed by `npm run vendor:pitchy`, `npm run vendor:midi`, and `npm run vendor:waveform`.
 
 ```sh
 npm start                         # Python 3 static server at http://127.0.0.1:4173

@@ -4,14 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "vendor:waveform": "esbuild node_modules/wavesurfer.js/dist/wavesurfer.esm.js node_modules/wavesurfer.js/dist/plugins/regions.esm.js --bundle --format=esm --minify --outbase=node_modules/wavesurfer.js/dist --outdir=site/vendor/waveform && cp node_modules/wavesurfer.js/LICENSE site/vendor/WaveSurfer-LICENSE",
+    "vendor:midi": "esbuild node_modules/@tonejs/midi/dist/Midi.js --bundle --format=esm --minify --outfile=site/vendor/midi.js && cp node_modules/@tonejs/midi/LICENSE.md site/vendor/Midi-LICENSE && cp node_modules/midi-file/LICENSE.md site/vendor/midi-file-LICENSE && cp node_modules/array-flatten/LICENSE site/vendor/array-flatten-LICENSE",
     "vendor:pitchy": "esbuild node_modules/pitchy/index.js --bundle --format=esm --minify --outfile=site/vendor/pitchy.js && cp node_modules/pitchy/LICENSE site/vendor/Pitchy-LICENSE && sed -n '/^#### LICENSE/,$p' node_modules/fft.js/README.md > site/vendor/fft-LICENSE",
     "start": "python3 -m http.server 4173 --bind 127.0.0.1 --directory site",
     "test": "node --test tests/*.test.js",
     "test:browser": "playwright test"
   },
   "devDependencies": {
+    "@tonejs/midi": "2.0.28",
     "@playwright/test": "1.58.2",
     "esbuild": "0.27.4",
-    "pitchy": "4.1.0"
+    "pitchy": "4.1.0",
+    "wavesurfer.js": "7.11.1"
   }
 }

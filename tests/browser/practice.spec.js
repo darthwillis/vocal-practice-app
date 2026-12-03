@@ -558,4 +558,8 @@ test("song take can finish early and replay without receiving a grade or writing
   await expect(page.getByRole("table")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBeNull();
   expect(await page.evaluate(() => window.input.getTracks()[0].readyState)).toBe("ended");
+  await page.getByRole("button",{name:"Use as vocal source"}).click();
+  await expect(page.locator("#clip-name")).toHaveText("Recorded vocal");
+  await page.getByRole("button",{name:"Review selected excerpt"}).click();
+  await expect(page.getByRole("img",{name:/without pitch grades/})).toBeVisible();
 });
