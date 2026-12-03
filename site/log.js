@@ -1,5 +1,5 @@
 import { degree, name } from "./music.js";
-import { verdict, semitonesAway } from "./pitch.js";
+import { verdict, semitonesAway, tolerance } from "./pitch.js";
 
 const key = "pitchbook.practice.v1";
 const limit = 200;
@@ -19,9 +19,24 @@ export function save(section, root, results) {
 }
 export function summarize(rows) {
   const groups = new Map(), totals = { scored: 0, skipped: 0, different: 0 };
+  const intervals = new Map();
   for (const { notes } of rows) notes.forEach(({ offset, cents }, i) => {
     if (cents === null) { totals.skipped++; return; }
     totals.scored++;
+    const previous = notes[i - 1];
+    if (previous && previous.cents !== null) {
+      const step = offset - previous.offset;
+      if ([3, 4, 7].includes(Math.abs(step))) {
+        if (!intervals.has(step)) intervals.set(step, { narrow: 0, inTune: 0, wide: 0, reversed: 0, sum: 0 });
+        const group = intervals.get(step);
+        const widthError = Math.sign(step) * (cents - previous.cents);
+        if (Math.abs(step) * 100 + widthError < 0) group.reversed++;
+        else {
+          group.sum += widthError;
+          group[widthError < -tolerance ? "narrow" : widthError > tolerance ? "wide" : "inTune"]++;
+        }
+      }
+    }
     if (semitonesAway(cents)) { totals.different++; return; }
     const labels = [degree(offset), i === 0 ? "First note" : "Later notes"];
     if (i) labels.push(offset === notes[i - 1].offset ? "Repeated" : offset > notes[i - 1].offset ? "Ascending" : "Descending");
@@ -30,15 +45,26 @@ export function summarize(rows) {
       const g = groups.get(label); g.n++; g.sum += cents; g[verdict(cents)]++;
     }
   });
-  return { groups, totals };
+  return { groups, totals, intervals };
 }
 const signed = n => n > 0 ? `+${n}` : String(n);
+function intervalTable(intervals) {
+  const types = [[3, "Minor third"], [4, "Major third"], [7, "Perfect fifth"]];
+  const body = types.flatMap(([size, label]) => [1,-1].map(direction => {
+    const g = intervals.get(size * direction);
+    const n = g ? g.narrow + g.inTune + g.wide : 0;
+    return `<tr><th scope="row">${label} ${direction > 0 ? "up" : "down"}</th><td>${g?.narrow ?? 0}</td><td>${g?.inTune ?? 0}</td><td>${g?.wide ?? 0}</td><td>${g?.reversed ?? 0}</td><td>${n ? signed(Math.round(g.sum / n)) : "—"}</td></tr>`;
+  })).join("");
+  return `<h3 class="log-section">Interval width</h3><p class="hint">Only direct jumps with two scored notes count. If both notes are equally sharp or flat, the interval is still in tune. Within ±${tolerance}¢ is in tune; a positive average means wide. Opposite-direction jumps count separately and do not affect the average.</p>
+    <div class="tablewrap"><table aria-label="Interval width by size and direction"><thead><tr><th>Jump</th><th>Narrow</th><th>In tune</th><th>Wide</th><th>Reversed</th><th>Avg ¢</th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="hint">Do–Mi–Sol has two thirds, not a direct fifth. The current exercises contain no direct fifths.</p>`;
+}
 export function renderLog(container) {
   let rows;
   try { rows = read(); }
   catch { container.innerHTML = "<p>The saved log could not be read. Browser storage may be unavailable, or its data may be damaged.</p>"; }
   if (rows) {
-    const { groups, totals } = summarize(rows);
+    const { groups, totals, intervals } = summarize(rows);
     const labels = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Ti", "First note", "Later notes", "Ascending", "Descending", "Repeated"];
     container.innerHTML = `<p class="log-summary"><b>${rows.length} graded take${rows.length === 1 ? "" : "s"}</b> · ${totals.scored} scored beats (${totals.different} on a different note or octave) · ${totals.skipped} unscored</p>` +
       (groups.size ? `<h3 class="log-section">Where your pitch lands</h3><p class="hint">Tuning trends use beats nearest the target note. Different notes and octaves count separately, not as sharp or flat. Opposite errors can average to zero.</p>
@@ -46,6 +72,7 @@ export function renderLog(container) {
           const g = groups.get(l);
           return `<tr><th scope="row">${l}</th><td>${g.n}</td><td>${g.Flat}</td><td>${g["In tune"]}</td><td>${g.Sharp}</td><td>${signed(Math.round(g.sum / g.n))}</td></tr>`;
         }).join("")}</tbody></table></div>` : `<p>Beats near the target note will appear here as tuning trends.</p>`) +
+      intervalTable(intervals) +
       (rows.length ? `<h3 class="log-section">Latest takes</h3><ol class="recent">${rows.slice(-5).reverse().map(t => `<li>${new Date(t.time).toLocaleDateString()} · ${t.section === "ear" ? "Ear training" : "Technique"} in ${name(t.root)} · ${t.notes.filter(n => n.cents !== null).length}/${t.notes.length} beats scored</li>`).join("")}</ol>` : "") +
       `<p class="hint">Last ${limit} graded takes in this browser only. Unscored beats don’t affect averages. Nothing syncs across devices; clearing site data removes the log. Audio is never stored in it.</p>`;
   }

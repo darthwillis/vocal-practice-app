@@ -84,6 +84,21 @@ test("ear training only cues Do; no feedback before Done; compare and retain num
   await expect(page.getByRole("dialog")).toContainText("1 graded take · 3 scored beats");
   expect(writes).toEqual([]); expect(errors).toEqual([]);
 });
+test("the log derives interval widths from existing takes without rewriting history or inferring fifths", async ({page}) => {
+  await page.goto("./");
+  const saved = JSON.stringify([{time:1,section:"technique",root:48,notes:[
+    {offset:0,cents:70},{offset:4,cents:70},{offset:7,cents:30},{offset:4,cents:0},{offset:0,cents:0}
+  ]}]);
+  await page.evaluate(data => localStorage.setItem("pitchbook.practice.v1",data),saved);
+  await page.getByRole("button",{name:"Practice log"}).click();
+  const table = page.getByRole("table",{name:"Interval width by size and direction"});
+  const cells = label => table.getByRole("row",{name:new RegExp(label)}).locator("td");
+  await expect(cells("Major third up")).toHaveText(["0","1","0","0","0"]);
+  await expect(cells("Minor third up")).toHaveText(["1","0","0","0","-40"]);
+  await expect(cells("Minor third down")).toHaveText(["0","0","1","0","+30"]);
+  await expect(cells("Perfect fifth up")).toHaveText(["0","0","0","0","—"]);
+  expect(await page.evaluate(() => localStorage.getItem("pitchbook.practice.v1"))).toBe(saved);
+});
 test("optional count-in and singing clicks, low-gain octave feedback, and opt-in WAV export", async ({page}) => {
   await syntheticInput(page,36,.001);
   await page.goto("./"); await page.getByRole("tab",{name:"Ear training"}).click();

@@ -124,6 +124,24 @@ test("practice log counts direction, position and bias without averaging missing
   assert.equal(groups.get("First note").Sharp, 1);
   assert.equal(groups.get("Later notes").n, 2);
 });
+test("interval widths are relative to the starting pitch, direction-aware, and use only adjacent scored notes", () => {
+  const take = (...pairs) => ({notes:pairs.map(([offset,cents]) => ({offset,cents}))});
+  const {intervals} = summarize([
+    take([0,75],[4,75],[7,49],[0,19]), // major third exact; minor third narrow; descending fifth wide
+    take([4,0],[0,25],[7,0]),          // both at the inclusive -25 cent boundary
+    take([7,-25],[4,1]),                // descending minor third, narrow
+    take([0,0],[7,-1200]),              // actually moved down, not just narrow
+    take([0,0],[4,null],[7,0]),         // don't bridge gaps or the takes on either side
+    take([0,0],[2,0],[14,0])
+  ]);
+  assert.deepEqual([...intervals.keys()].sort((a,b)=>a-b),[-7,-4,-3,3,4,7]);
+  assert.deepEqual(intervals.get(4),{narrow:0,inTune:1,wide:0,reversed:0,sum:0});
+  assert.deepEqual(intervals.get(7),{narrow:0,inTune:1,wide:0,reversed:1,sum:-25});
+  assert.equal(intervals.get(-7).wide,1);
+  assert.equal(intervals.get(-7).sum,30);
+  assert.equal(intervals.get(-4).inTune,1);
+  for (const step of [3,-3]) assert.equal(intervals.get(step).narrow,1);
+});
 test("a late voiced entrance sets one grid offset; skipped beats and wrong pitches remain real", () => {
   const rate = 48000, beat = .75, delay = .49;
   const scale = [0,2,4,0];
