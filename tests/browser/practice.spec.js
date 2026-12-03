@@ -60,6 +60,19 @@ async function syntheticInput(page, midi = 52, gainValue = .2) {
     };
   }, {midi, gainValue});
 }
+async function observeAudioMode(page) {
+  await page.addInitScript(() => {
+    let type = "auto";
+    window.modeChanges = [];
+    Object.defineProperty(navigator, "audioSession", {value: {
+      get type() { return type; },
+      set type(next) {
+        type = next;
+        window.modeChanges.push([next, window.input?.getAudioTracks()[0]?.readyState ?? null]);
+      }
+    }});
+  });
+}
 test("ear training only cues Do; no feedback before Done; compare and retain numeric results only", async ({page}) => {
   const errors = [], writes = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -197,11 +210,15 @@ test("review distinguishes a wrong note from its direction and an ungraded rest"
 });
 test("optional count-in and singing clicks, low-gain octave feedback, and opt-in WAV export", async ({page}) => {
   await syntheticInput(page,36,.001);
+  await observeAudioMode(page);
   await page.goto("./"); await page.getByRole("tab",{name:"Ear training"}).click();
   await page.getByLabel("Tempo").selectOption("120");
   await page.getByLabel("Audible metronome").check();
   await page.getByRole("button",{name:"Start take"}).click();
   await expect(page.locator("#stage-status")).toContainText("Recording stopped", {timeout:14000});
+  expect(await page.evaluate(() => window.modeChanges)).toEqual([
+    ["playback",null], ["play-and-record",null], ["playback","ended"]
+  ]);
   const times = await page.evaluate(() => window.clickTimes);
   expect(times).toHaveLength(4 + 3);
   expect(await page.evaluate(() => window.noteStarts)).toEqual([times[0]]);
@@ -224,6 +241,7 @@ test("optional count-in and singing clicks, low-gain octave feedback, and opt-in
   expect(peak).toBeGreaterThan(20); expect(peak).toBeLessThan(45);
 });
 test("mobile navigation, presets, independent timers, and permission-denied recovery", async ({page}) => {
+  await observeAudioMode(page);
   await page.setViewportSize({width:375,height:740});
   await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied","NotAllowedError"); }; });
   await page.goto("./");
@@ -240,6 +258,7 @@ test("mobile navigation, presets, independent timers, and permission-denied reco
   await expect(page.locator("#preview")).toHaveText("Stop playback");
   await page.getByRole("button",{name:"Start take"}).click();
   await expect(page.getByRole("status")).toContainText("Microphone access was not allowed");
+  expect(await page.evaluate(() => navigator.audioSession.type)).toBe("playback");
   await expect(page.locator("#preview")).toBeEnabled();
   await page.getByRole("tab",{name:"Ear training"}).click();
   await page.getByLabel("Practice order").selectOption("shuffle");
@@ -249,6 +268,35 @@ test("mobile navigation, presets, independent timers, and permission-denied reco
   await page.getByRole("tab",{name:"Warm-up"}).click();
   await expect(page.getByRole("timer")).not.toHaveText("00:00");
   await expect(page.getByRole("button",{name:"Start",exact:true})).toBeVisible();
+});
+test("cancelling pending mic access restores playback without stealing a later take's audio route", async ({page}) => {
+  await observeAudioMode(page);
+  await page.addInitScript(() => {
+    window.inputs = [];
+    navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+      window.inputs.push(() => {
+        const ctx = new AudioContext();
+        const stream = ctx.createMediaStreamDestination().stream;
+        resolve(stream);
+        return stream;
+      });
+    });
+  });
+  await page.goto("./#ear-training");
+  const start = page.getByRole("button",{name:"Start take"}), cancel = page.getByRole("button",{name:"Cancel take"});
+  await start.click();
+  await expect.poll(() => page.evaluate(() => window.inputs.length)).toBe(1);
+  await cancel.click();
+  expect(await page.evaluate(() => navigator.audioSession.type)).toBe("playback");
+  await start.click();
+  await expect.poll(() => page.evaluate(() => window.inputs.length)).toBe(2);
+  await page.evaluate(() => { window.input = window.inputs[1](); });
+  await expect(page.locator("#live-beat")).toContainText("Count in");
+  await page.evaluate(() => { window.stale = window.inputs[0](); });
+  await expect.poll(() => page.evaluate(() => window.stale.getTracks()[0].readyState)).toBe("ended");
+  expect(await page.evaluate(() => [navigator.audioSession.type,window.input.getTracks()[0].readyState])).toEqual(["play-and-record","live"]);
+  await cancel.click();
+  expect(await page.evaluate(() => window.modeChanges.at(-1))).toEqual(["playback","ended"]);
 });
 test("Start take plays the phrase before touching the mic; cancel and slow permission cannot consume the count-in", async ({page}) => {
   await syntheticInput(page,60);
@@ -496,11 +544,15 @@ test("finishing a warm-up early replays only the recorded portion of its route",
 });
 test("song take can finish early and replay without receiving a grade or writing history", async ({page}) => {
   await syntheticInput(page,60);
+  await observeAudioMode(page);
   await page.goto("./"); await page.getByRole("tab",{name:"Song work"}).click();
   await page.getByRole("button",{name:"Start take"}).click();
   await expect(page.locator("#live-beat")).toHaveText("00:01",{timeout:9000});
   await page.getByRole("button",{name:"Done & review"}).click();
   await expect(page.getByRole("button",{name:"Play my take"})).toBeVisible();
+  await page.getByRole("button",{name:"Play my take"}).click();
+  await expect(page.locator("#listen")).toHaveText("Stop my take");
+  expect(await page.evaluate(() => window.modeChanges.at(-1))).toEqual(["playback","ended"]);
   await expect(page.getByRole("img",{name:/without pitch grades/})).toBeVisible();
   await expect(page.getByText("Compare with Pitchy",{exact:true})).toHaveCount(0);
   await expect(page.getByRole("table")).toHaveCount(0);

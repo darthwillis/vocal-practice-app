@@ -51,6 +51,8 @@ If the fixed grid misses the first note but a sustained voice starts within beat
 
 ### Privacy and storage
 
+On iPhone, opening the mic can temporarily switch audio to the receiver or a headset’s call mode. Pitchbook stops its microphone tracks when a take ends or is cancelled and, on browsers with the Audio Session API, requests media playback again before listen-back. This also applies if you leave the take or deny mic permission. The browser and iOS choose the physical speaker or headphones; the app does not override your output selection.
+
 Web Audio processes sound on-device; the static app has no accounts, analytics, backend or external runtime dependencies. The latest take is kept in memory only, replaced by a new take or a change of exercise/settings, and lost on reload. The practice log stores only the most recent 200 graded takes' timestamps, roots, sections and numerical note results in this browser's local storage. It shows sharp/flat counts and average error by degree, interval direction and first vs. later notes. **It does not sync across devices or browsers.** Clearing browser data or the log removes it. Microphone capture requires a modern browser, HTTPS (or localhost), and permission. Tone playback and the section timers work without microphone permission.
 
 After review, **Save WAV** downloads only that take to your device, at its original level. Its filename identifies the exercise, root and (for graded takes) tempo so you can troubleshoot one recording without sharing the practice log. There is no automatic export or upload.

@@ -1,6 +1,15 @@
 import { hz } from "./music.js";
 
 let ctx, loaded, piano, loadingPiano, sources = new Set();
+function audioMode(type) {
+  const session = navigator.audioSession;
+  if (!session || session.type === type) return;
+  try { session.type = type; }
+  catch (error) {
+    // This routing hint is optional; a browser may expose it but reject the change.
+    console.warn(`Audio session could not switch to ${type}; using browser routing.`, error);
+  }
+}
 export async function prepareSound(sound) {
   if (sound !== "piano" || piano) return;
   loadingPiano ??= (async () => {
@@ -16,17 +25,38 @@ export async function prepareSound(sound) {
 export async function audio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error("This browser does not support Web Audio. Try a current Safari, Chrome, Edge or Firefox.");
+  audioMode("playback");
   ctx ??= new Audio();
   await ctx.resume();
   return ctx;
 }
-export async function microphone() {
+export async function microphone(signal) {
   if (!navigator.mediaDevices?.getUserMedia || !ctx?.audioWorklet) {
     throw new Error("Microphone practice needs a modern browser on HTTPS or localhost. Open the app directly in your browser.");
   }
   loaded ??= ctx.audioWorklet.addModule(new URL("./capture-worklet.js", import.meta.url)).catch(e => { loaded = null; throw e; });
   await loaded;
-  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  if (signal.aborted) throw new DOMException("Take cancelled", "AbortError");
+  let stream, released = false;
+  function release() {
+    if (released) return;
+    released = true;
+    signal.removeEventListener("abort", release);
+    stream?.getTracks().forEach(t => t.stop());
+    // Stopping the tracks alone can leave iOS playing subsequent tones through the receiver.
+    audioMode("playback");
+  }
+  signal.addEventListener("abort", release, {once:true});
+  try {
+    audioMode("play-and-record");
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (released) {
+      // Permission may arrive after cancellation, even during a newer take.
+      stream.getTracks().forEach(t => t.stop());
+      throw new DOMException("Take cancelled", "AbortError");
+    }
+    return { stream, release };
+  } catch (error) { release(); throw error; }
 }
 function track(source, other) {
   sources.add(source);
@@ -113,12 +143,13 @@ export function replay(samples, rate, when = ctx.currentTime) {
   source.buffer = buffer; source.connect(ctx.destination); track(source); source.start(when);
   return when + buffer.duration;
 }
-export function capture(stream, start, maxSeconds, onFinish, onError) {
+export function capture({ stream, release }, start, maxSeconds, onFinish, onError) {
   const source = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, "take-capture", {
     channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
     processorOptions: { startFrame: Math.round(start * ctx.sampleRate), maxFrames: Math.ceil(maxSeconds * ctx.sampleRate) }
   });
+  let cleaned = false;
   node.port.onmessage = ({ data }) => { clean(); onFinish(data); };
   node.onprocessorerror = () => { clean(); onError(new Error("Audio capture stopped unexpectedly. Please try another take.")); };
   const interrupted = () => {
@@ -129,12 +160,16 @@ export function capture(stream, start, maxSeconds, onFinish, onError) {
   ctx.addEventListener("statechange", interrupted);
   stream.getAudioTracks().forEach(t => t.addEventListener("ended", interrupted));
   function clean() {
+    if (cleaned) return;
+    cleaned = true;
     ctx.removeEventListener("statechange", interrupted);
-    stream.getTracks().forEach(t => { t.removeEventListener("ended", interrupted); t.stop(); });
+    stream.getAudioTracks().forEach(t => t.removeEventListener("ended", interrupted));
     node.port.onmessage = null; node.onprocessorerror = null; node.port.close();
     source.disconnect(); node.disconnect();
+    release();
   }
   // The worklet leaves its output silent: never monitor the microphone through speakers.
-  source.connect(node).connect(ctx.destination);
+  try { source.connect(node).connect(ctx.destination); }
+  catch (error) { clean(); throw error; }
   return { finish: () => node.port.postMessage("finish"), cancel: clean };
 }

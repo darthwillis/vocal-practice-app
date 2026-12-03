@@ -36,6 +36,7 @@ const rootChoices = Array.from({ length: 60 }, (_, i) => [24+i, name(24+i)]);
 const timers = Object.fromEntries(sections.map(([id]) => [id, { elapsed: 0, since: null }]));
 let section = sectionFromUrl(), cards = deck(false), cardPos = 0;
 let generation = 0, session = null, recording = null, lastTake = null, playing = null, playbackEnd = 0;
+let micRequest = null;
 let phase = "idle", ctx;
 let cueFrame = 0, lastPulse = 0;
 let clickEnabled = false;
@@ -60,6 +61,7 @@ function stopSound() {
 function discard() {
   generation++;
   recording?.cancel(); recording = null; session = null; phase = "idle";
+  micRequest?.abort(); micRequest = null;
   stopSound(); lastTake = null; $("review").hidden = true; $("review").replaceChildren();
   $("live-beat").textContent = ""; say("");
 }
@@ -315,7 +317,7 @@ async function begin() {
   const notes = warmRun ? [] : reference(section, opt().mode, seq());
   phase = "reference"; controls(); $("cancel").focus({ preventScroll: true });
   say(warmRun ? "Preparing the piano." : notes.length > 1 ? "Listen to the reference phrase." : "Do will sound on count-in beat 1.");
-  let stream;
+  let mic;
   try {
     ctx = await audio(); if (gen !== generation) return;
     // Opening the microphone can switch the device's audio route. Finish the
@@ -333,9 +335,10 @@ async function begin() {
       timing.renderHome = timing.home + Math.max(0, ctx.currentTime - heardTime());
     }
     phase = "permission"; say("Opening microphone. The count-in starts when it’s ready.");
-    stream = await microphone();
+    micRequest = new AbortController();
+    mic = await microphone(micRequest.signal);
     if (gen === generation && ctx.state !== "running") await ctx.resume();
-    if (gen !== generation) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (gen !== generation) { mic.release(); return; }
     const beat = 60 / opt().bpm, offsets = seq();
     const count = timing ? Math.max(ctx.currentTime + .045, timing.renderHome - Math.max(0, ctx.currentTime - cueTime())) : ctx.currentTime + .12;
     const start = count + beat * 4;
@@ -348,9 +351,9 @@ async function begin() {
     }
     session = { count, start, beat, offsets, rate: ctx.sampleRate, root: root(), warmup: warmRun };
     const limit = warmRun ? warmRun.duration : isGraded() ? (offsets.length + 1) * beat : 120;
-    recording = capture(stream, start, limit, samples => {
+    recording = capture(mic, start, limit, samples => {
       if (gen !== generation) return;
-      recording = null; lastTake = { samples, rate: session.rate, warmup: session.warmup };
+      recording = null; micRequest = null; lastTake = { samples, rate: session.rate, warmup: session.warmup };
       clearCue();
       if (phase === "finishing") finishReview();
       else {
@@ -359,7 +362,7 @@ async function begin() {
       }
     }, e => { if (gen === generation) fail(e); });
     if (!timing) cueFrame = requestAnimationFrame(paintCue);
-  } catch (e) { stream?.getTracks().forEach(t => t.stop()); if (gen === generation) fail(e); }
+  } catch (e) { mic?.release(); if (gen === generation) fail(e); }
 }
 $("begin").onclick = begin;
 $("cancel").onclick = () => { discard(); draw(); say("Take cancelled. Nothing was saved."); $("begin").focus(); };
